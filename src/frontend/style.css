@@ -1911,7 +1911,6 @@ mark {
 
 @media (max-width: 768px) {
   #top,
-  #tabs,
   #count {
     padding-left: 16px;
     padding-right: 16px;
@@ -1927,6 +1926,84 @@ mark {
 
   #search-input {
     flex: 1 1 100%;
+  }
+
+  /* Nav: let tab chips wrap instead of forcing three flex groups into one
+     row. The group wrappers become transparent so every chip is a direct
+     flex child and flows naturally at narrow widths. */
+  #cats {
+    flex-wrap: wrap;
+    margin: 16px 16px 0;
+    padding: 0;
+    gap: 8px;
+  }
+
+  #tabs {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 6px;
+    margin: 10px 16px 0;
+    padding: 8px;
+    overflow: hidden;
+  }
+
+  #tabs .tab-group {
+    display: contents;
+  }
+
+  #tabs .tab-btn,
+  #cats .tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 7px 11px;
+  }
+
+  #tabs .tab-sep {
+    display: none;
+  }
+
+  #tab-search-wrap {
+    padding: 10px 16px 0;
+  }
+
+  #results,
+  #tidy-bar {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+
+  /* iOS zooms the page when a sub-16px input gets focus. */
+  #search-input,
+  #tab-search {
+    font-size: 16px;
+  }
+
+  /* Spin view mode picker: wrap instead of forcing a 447px row. */
+  #dash-mode {
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 100%;
+    row-gap: 2px;
+  }
+
+  #dash-mode .dash-mode-btn {
+    padding: 7px 10px;
+  }
+
+  /* Leaderboard: stack the two top-10 columns instead of splitting 390px. */
+  #board-view {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+
+  #board-view .board-cols {
+    flex-direction: column;
+  }
+
+  /* Long "Created by" / "Directed by" credits must wrap on small cards. */
+  .director {
+    flex-shrink: 1;
+    min-width: 0;
   }
 
   #items {

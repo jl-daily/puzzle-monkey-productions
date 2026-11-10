@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>James' Watchlist</title>
     <link rel="icon" href="/favicon.svg?v=10" type="image/svg+xml" />
-    <link rel="stylesheet" href="/style.css?v=56" />
+    <link rel="stylesheet" href="/style.css?v=57" />
   </head>
   <body>
     <header id="top">
@@ -34,8 +34,8 @@
     <div id="results" class="hidden"></div>
 
     <main id="list">
-      <div id="cats"></div>
-      <div id="tabs"></div>
+      <div id="cats" role="group" aria-label="Archives"></div>
+      <div id="tabs" role="group" aria-label="Watchlist lists"></div>
       <div id="tab-search-wrap" class="hidden">
         <input
           type="text"
@@ -93,7 +93,7 @@
           gap: 16px;
         "
       >
-        <div style="display: flex; gap: 16px">
+        <div class="board-cols" style="display: flex; gap: 16px">
           <div
             id="top-ten-james-movies"
             style="
@@ -135,7 +135,7 @@
             ></ol>
           </div>
         </div>
-        <div style="display: flex; gap: 16px">
+        <div class="board-cols" style="display: flex; gap: 16px">
           <div
             id="top-ten-james-shows"
             style="
@@ -193,6 +193,6 @@
       ↑
     </button>
 
-    <script src="/app.js?v=95"></script>
+    <script src="/app.js?v=96"></script>
   </body>
 </html>

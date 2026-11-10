@@ -1970,6 +1970,7 @@ function render() {
           : [...SHOW_YEARS, "Taste Shows"].includes(list)
         : b.dataset.tab === list;
       b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
     });
   updateTidyBar();
   const slotView = document.getElementById("slot-view");
