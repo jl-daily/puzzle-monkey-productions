@@ -1948,7 +1948,7 @@ mark {
   #tabs .tab-group {
     flex: 1 1 100%;
     flex-wrap: wrap;
-    justify-content: flex-start;
+    justify-content: center;
   }
 
   #tabs .tab-btn,
