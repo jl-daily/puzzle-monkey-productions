@@ -2,6 +2,8 @@ import type { Context, Hono } from "hono";
 import {
   listItems,
   listDeletedItems,
+  listOrphanItems,
+  fallbackList,
   restoreItem,
   getItem,
   getItemById,
@@ -207,6 +209,34 @@ function stripScored(it: Item): Item | null {
     return it.lists.includes(TABS.MOVIES) ? (moveToNoDi(it) ?? it) : it;
   }
   const kept = it.lists.filter((l) => !TO_WATCH.has(l));
+  if (!kept.length) {
+    // Scored by James, and a to-watch tab was the only thing listing it. File
+    // it on 2026 instead of emptying its lists: an item on no list is invisible
+    // in every tab (this is what orphaned "Normal" and "Deliver Us from Evil").
+    // Destination row first, source rows second — see moveToNoDi.
+    const filed = setItemLists(it.id, [TABS.WATCH_2026]);
+    if (!filed) return it;
+    void pushSheet({
+      op: "add",
+      tab: TABS.WATCH_2026,
+      title: filed.title,
+      year: filed.year,
+      kind: filed.kind,
+      status: filed.status,
+      genres: filed.genres,
+      taste_score: filed.taste_score,
+      j: filed.my_rating,
+      d: filed.di_rating,
+      date: filed.watched_at,
+      reference: filed.reference,
+    });
+    for (const t of it.lists)
+      if (TO_WATCH.has(t)) void pushSheet(removeCmd(it, t));
+    console.log(
+      `filed scored "${it.title}" on ${TABS.WATCH_2026} (it was only on ${it.lists.join(", ")})`,
+    );
+    return filed;
+  }
   return kept.length === it.lists.length ? it : setItemLists(it.id, kept);
 }
 
@@ -736,16 +766,22 @@ export function registerItems(app: Hono) {
         return attachClosest(c, named, title, year, kind, list);
       }
       if (list) {
+        const target = list;
         const updated = setItemLists(item.id, [
-          list,
-          ...item.lists.filter((l) => l !== list),
+          target,
+          ...item.lists.filter((l) => l !== target),
         ]);
         if (body.position != null)
-          setListPosition(item.id, list, Number(body.position));
-        else if (updated) setListPosition(updated.id, list, topPosition(list));
+          setListPosition(item.id, target, Number(body.position));
+        else if (updated) setListPosition(updated.id, target, topPosition(target));
         return c.json({ ...(updated ?? item), existed: false });
       }
-      return c.json({ ...item, existed: false });
+      // No list named: attaching the kind's default keeps a freshly created
+      // title from being born invisible.
+      const fallback = item.kind === "tv" ? "Shows" : TABS.MOVIES;
+      const attached = setItemLists(item.id, [fallback]);
+      if (attached) setListPosition(attached.id, fallback, topPosition(fallback));
+      return c.json({ ...(attached ?? item), existed: false });
     } catch {
       return c.json({ error: "search failed" }, 502);
     }
@@ -1404,4 +1440,33 @@ export function registerItems(app: Hono) {
     });
     return c.json(positioned);
   });
+
+  repairOrphanRows();
+}
+
+// Earlier writes could strip a scored movie's last list, leaving a row no tab
+// shows. Runs once at startup: file anything stranded where it belongs and tell
+// the spreadsheet, so a sync cannot read the missing row as "deleted".
+function repairOrphanRows(): void {
+  for (const it of listOrphanItems()) {
+    const list = fallbackList(it);
+    if (!setItemLists(it.id, [list])) continue;
+    console.log(
+      `repaired orphan "${it.title}" (${it.year ?? "?"}, ${it.kind}) -> ${list}`,
+    );
+    void pushSheet({
+      op: "add",
+      tab: list,
+      title: it.title,
+      year: it.year,
+      kind: it.kind,
+      status: it.status,
+      genres: it.genres,
+      taste_score: it.taste_score,
+      j: it.my_rating,
+      d: it.di_rating,
+      date: it.watched_at,
+      reference: it.reference,
+    });
+  }
 }

@@ -564,6 +564,16 @@ export function createItem(
       [id, list, positions ? (positions[list] ?? null) : null],
     );
   }
+  // An item born with no list is invisible in every tab. Callers that add a
+  // title always name a tab, but defaulting here makes that impossible to get
+  // wrong from a new call site.
+  if (!data.lists.length) {
+    const home = data.kind === "tv" ? "Shows" : TABS.MOVIES;
+    db.run(
+      "INSERT OR IGNORE INTO item_lists (item_id, list, position) VALUES (?, ?, ?)",
+      [id, home, positions ? (positions[home] ?? null) : null],
+    );
+  }
   return getItemById(id)!;
 }
 
@@ -661,11 +671,46 @@ export function updateItem(
   return getItemById(id);
 }
 
+// Where a title belongs when its last list is going away. A row on no list at
+// all is invisible in every tab (that is how "Normal" vanished), so this is the
+// destination used whenever a write would otherwise leave an item stranded:
+// seen by James -> the 2026 year tab, scored only by Diana -> No Di, otherwise
+// the kind's to-watch tab.
+export function fallbackList(it: Item): string {
+  if (it.kind === "tv")
+    return it.watched_at && String(it.watched_at).startsWith("2026")
+      ? TABS.SHOWS_2026
+      : "Shows";
+  if (it.my_rating != null) return TABS.WATCH_2026;
+  if (it.di_rating != null) return TABS.NO_DI;
+  return TABS.MOVIES;
+}
+
+// Items that belong to no list: present in the DB but shown by no tab.
+export function listOrphanItems(): Item[] {
+  const rows = db
+    .query(
+      SELECT +
+        " WHERE i.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM item_lists l WHERE l.item_id = i.id)",
+    )
+    .all() as Row[];
+  return rows.map(hydrate);
+}
+
 export function setItemLists(id: string, lists: string[]): Item | null {
-  if (!getItemById(id)) return null;
+  const item = getItemById(id);
+  if (!item) return null;
   // Enforce single-membership among primary lists at the write boundary so no
   // caller can ever persist an item on two primary tabs at once.
   lists = collapsePrimaries(lists);
+  // Never persist an empty list set: a title on no list disappears from every
+  // tab. Deleting is what deleteItem is for; anything else gets filed.
+  if (!lists.length) {
+    lists = [fallbackList(item)];
+    console.warn(
+      `setItemLists: "${item.title}" (${id}) had no destination list — filing on ${lists[0]}`,
+    );
+  }
   const before = db
     .query(
       "SELECT list, position, flagged, added_at FROM item_lists WHERE item_id = ?",
