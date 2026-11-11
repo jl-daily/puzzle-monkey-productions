@@ -1,6 +1,8 @@
 import type { Context, Hono } from "hono";
 import {
   listItems,
+  listDeletedItems,
+  restoreItem,
   getItem,
   getItemById,
   createItem,
@@ -640,9 +642,22 @@ export function registerItems(app: Hono) {
         ? body.kind
         : (kindForList(list) ?? "movie");
     if (!title) return c.json({ error: "title required" }, 400);
-    const named = listItems().filter(
+    let named = listItems().filter(
       (it) => normTitle(it.title) === normTitle(title),
     );
+    let revived = false;
+    if (!named.length) {
+      // The spreadsheet moves a row by removing it from one tab and adding it
+      // to another, in two calls. Match soft-deleted rows too so the add
+      // reattaches the original id instead of minting a new one.
+      const gone = listDeletedItems().filter(
+        (it) => normTitle(it.title) === normTitle(title),
+      );
+      if (gone.length) {
+        named = gone;
+        revived = true;
+      }
+    }
     // A row that names a different year is a hint that it is the *other* work
     // (the 2026 series and the 2002 TV movie both called "Carrie"), never a
     // reason to drop the only candidate: the sheet's Year column is not always
@@ -673,6 +688,10 @@ export function registerItems(app: Hono) {
       // app is missing), not a viewing gesture: re-attaching a title must not
       // mark it a rewatch or stamp a watch date on it.
       const ex = existing;
+      // Revive first: even when the row's tab refuses it (a seen movie added
+      // back to a to-watch tab), the sheet still has a row and needs a live
+      // item to resolve against.
+      if (revived) restoreItem(ex.id);
       if (
         list &&
         list !== TABS.SPIN &&

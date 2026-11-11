@@ -133,13 +133,27 @@ const tabSearchWrap = document.getElementById("tab-search-wrap");
 const tabSearchEl = document.getElementById("tab-search");
 const tabSearchClear = document.getElementById("tab-search-clear");
 
+let staleRefreshAt = 0;
+
 async function api(url, opts = {}) {
   const res = await fetch(url, {
     headers: { "Content-Type": "application/json" },
     ...opts,
   });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error || "request failed");
+  if (!res.ok) {
+    // The spreadsheet can move a title between tabs, which changes its id. An
+    // open tab still holds the old one, so a tap on the card 404s. Pull the
+    // fresh list and explain it instead of showing a bare "not found".
+    if (res.status === 404 && /^\/api\/items\/[^/]/.test(url)) {
+      if (Date.now() - staleRefreshAt > 2000) {
+        staleRefreshAt = Date.now();
+        void load();
+      }
+      throw new Error("That title moved — refreshing the list…");
+    }
+    throw new Error(data?.error || "request failed");
+  }
   return data;
 }
 

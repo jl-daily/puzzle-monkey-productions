@@ -201,6 +201,20 @@ if (!cols.some((c) => c.name === "di_confirmed")) {
     "ALTER TABLE items ADD COLUMN di_confirmed INTEGER NOT NULL DEFAULT 0",
   );
 }
+// Deletes are soft for a short window. The spreadsheet reconciles moves by
+// deleting the title from its old tab and adding it to the new one; if the
+// delete hard-removed the row, the add would mint a new id and any open page
+// (or a click already in flight) would 404. Keeping the row lets the add
+// reattach the same id. Purged after 30 days at startup.
+if (!cols.some((c) => c.name === "deleted_at")) {
+  db.run("ALTER TABLE items ADD COLUMN deleted_at TEXT");
+}
+db.run(
+  "DELETE FROM item_lists WHERE item_id IN (SELECT id FROM items WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-30 days'))",
+);
+db.run(
+  "DELETE FROM items WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-30 days')",
+);
 if (cols.some((c) => c.name === "rating")) {
   db.run("ALTER TABLE items DROP COLUMN rating");
 }
@@ -412,7 +426,7 @@ export function listItems(list?: string): Item[] {
     const rows = db
       .query(
         SELECT +
-          " WHERE i.id IN (SELECT item_id FROM item_lists WHERE list = ?)" +
+          " WHERE i.deleted_at IS NULL AND i.id IN (SELECT item_id FROM item_lists WHERE list = ?)" +
           " ORDER BY i.watched_at IS NULL, i.watched_at DESC, i.created_at DESC",
       )
       .all(list) as Row[];
@@ -424,12 +438,24 @@ export function listItems(list?: string): Item[] {
       ? db
           .query(
             SELECT +
-              " WHERE i.id IN (SELECT item_id FROM item_lists WHERE list = ?)" +
+              " WHERE i.deleted_at IS NULL AND i.id IN (SELECT item_id FROM item_lists WHERE list = ?)" +
               " ORDER BY COALESCE((SELECT position FROM item_lists p WHERE p.item_id = i.id AND p.list = ?), 999999), i.created_at ASC",
           )
           .all(list, list)
-      : db.query(SELECT + ORDER).all()
+      : db.query(SELECT + " WHERE i.deleted_at IS NULL" + ORDER).all()
   ) as Row[];
+  return rows.map(hydrate);
+}
+
+// Soft-deleted rows, newest first. Used by the sheet's add path so a title
+// that just moved tabs is reattached under its original id.
+export function listDeletedItems(): Item[] {
+  const rows = db
+    .query(
+      SELECT +
+        " WHERE i.deleted_at IS NOT NULL ORDER BY i.deleted_at DESC",
+    )
+    .all() as Row[];
   return rows.map(hydrate);
 }
 
@@ -478,6 +504,40 @@ export function createItem(
   >,
   positions?: Record<string, number>,
 ): Item {
+  // A soft-deleted row still owns the UNIQUE(tmdb_id, kind) slot. Reuse it
+  // instead of letting the INSERT fail, so a title that was removed and then
+  // comes back keeps its id and any episode/ratings history.
+  const gone = db
+    .query(
+      "SELECT id FROM items WHERE tmdb_id = ? AND kind = ? AND deleted_at IS NOT NULL",
+    )
+    .get(data.tmdb_id, data.kind) as { id: string } | null;
+  if (gone) {
+    db.run(
+      "UPDATE items SET deleted_at = NULL, title = ?, year = ?, taste_score = ?, genres = ?, overview = ?, poster = ?, providers = ?, seasons = ?, episodes = ?, runtime = ?, director = ? WHERE id = ?",
+      [
+        data.title,
+        data.year,
+        data.taste_score,
+        data.genres,
+        data.overview,
+        data.poster,
+        data.providers.length ? JSON.stringify(data.providers) : null,
+        data.seasons,
+        data.episodes,
+        data.runtime,
+        data.director,
+        gone.id,
+      ],
+    );
+    for (const list of data.lists) {
+      db.run(
+        "INSERT OR IGNORE INTO item_lists (item_id, list, position) VALUES (?, ?, ?)",
+        [gone.id, list, positions ? (positions[list] ?? null) : null],
+      );
+    }
+    return getItemById(gone.id)!;
+  }
   const id = randomUUID();
   db.run(
     "INSERT INTO items (id, tmdb_id, kind, title, year, taste_score, genres, overview, poster, providers, seasons, episodes, runtime, director) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -632,7 +692,13 @@ export function setItemLists(id: string, lists: string[]): Item | null {
       ],
     );
   }
+  if (lists.length)
+    db.run("UPDATE items SET deleted_at = NULL WHERE id = ?", [id]);
   return getItemById(id);
+}
+
+export function restoreItem(id: string): void {
+  db.run("UPDATE items SET deleted_at = NULL WHERE id = ?", [id]);
 }
 
 export function setListAddedAt(
@@ -688,5 +754,5 @@ export function topPosition(list: string): number {
 
 export function deleteItem(id: string): void {
   db.run("DELETE FROM item_lists WHERE item_id = ?", [id]);
-  db.run("DELETE FROM items WHERE id = ?", [id]);
+  db.run("UPDATE items SET deleted_at = datetime('now') WHERE id = ?", [id]);
 }
