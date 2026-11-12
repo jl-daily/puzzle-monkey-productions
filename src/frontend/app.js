@@ -37,6 +37,7 @@ const SHOW_YEARS = [
 ];
 
 const TABS = [
+  "Oscars",
   "Rewatch w/ Di",
   "Rewatch w/o Di",
   "Movies",
@@ -176,6 +177,15 @@ function refLine(obj, editable = false) {
   return `<p class="ref${obj.reference ? "" : " none"}">↳ ${
     obj.reference ? `"${obj.reference}"` : "add comment"
   }</p>`;
+}
+
+// Google News search for "Title" Oscar — the tap-through for the buzz line.
+function oscarNewsHref(title) {
+  return (
+    "https://news.google.com/search?q=" +
+    encodeURIComponent(`"${title}" Oscar`) +
+    "&hl=en-US&gl=US&ceid=US:en"
+  );
 }
 
 function fmtDate(s) {
@@ -871,7 +881,7 @@ function epDates(it) {
   return pills.join("");
 }
 
-function card(it, list, showLists = false) {
+function card(it, list, showLists = false, showBuzz = false) {
   const multi = it.kind === "tv" && seasonsOf(it).length > 0;
   const ss = multi ? seasonsOf(it) : [];
   const cur = multi ? currentSeason(it) : null;
@@ -887,7 +897,8 @@ function card(it, list, showLists = false) {
     (it.status === "done" ? " watched" : "") +
     (it.status === "watching" ? " watching" : "") +
     (it.theater ? " theater" : "") +
-    (it.rewatch ? " rewatch" : "");
+    (it.rewatch ? " rewatch" : "") +
+    (showBuzz ? " oscar-card" : "");
   const poster = it.poster
     ? `<img class="poster" src="${it.poster}" alt="" loading="lazy" onerror="this.style.visibility='hidden'" />`
     : `<div class="poster placeholder">${(it.title[0] || "").toUpperCase()}</div>`;
@@ -1039,6 +1050,15 @@ function card(it, list, showLists = false) {
       <div class="title-row">
         <h3><a href="#" class="taste-link" data-title="${esc(it.title)}" data-kind="${it.kind}" data-year="${esc(it.year || "")}" data-href="${tasteHref(it)}">${esc(it.title)}</a></h3>
         ${it.year ? `<span class="year">${it.year}</span>` : ""}
+        ${
+          it.kind === "movie"
+            ? `<button class="oscar-btn${it.oscar ? " on" : ""}" title="${
+                it.oscar
+                  ? "Oscar contender — click to remove"
+                  : "Flag as an Oscar contender"
+              }" aria-pressed="${it.oscar ? "true" : "false"}">🏆</button>`
+            : ""
+        }
         ${pinBtnHtml(it)}
         ${confirmBtnHtml(it, list)}
         <span class="badge">${it.kind === "tv" ? "SHOW" : "MOVIE"}</span>
@@ -1047,6 +1067,17 @@ function card(it, list, showLists = false) {
       <div class="meta">
         ${tasteColor ? `<span class="taste" style="background:${tasteColor}">Taste ${it.taste_score}</span>` : `<button class="taste retry" title="Look up this title's Taste score on taste.io">Taste ?</button>`}
         ${scores}
+        ${
+          it.oscar
+            ? `<span class="oscar-tag" title="Flagged as an Oscar contender">🏆 Oscar contender</span>
+        <span class="buzz${it.buzz == null ? " pending" : ""}" title="${
+          it.buzz == null
+            ? "Buzz hasn't been pulled yet — use Refresh buzz on the Oscars tab"
+            : `${it.buzz_news ?? 0} Oscar stories in the last 60 days · ${it.buzz_awards ?? 0} awards-flavoured · TMDB popularity included`
+        }">Buzz ${it.buzz == null ? "—" : it.buzz}</span>
+        <a class="buzz-link" href="${oscarNewsHref(it.title)}" target="_blank" rel="noopener" title="Open Google News coverage">Oscar news ↗</a>`
+            : ""
+        }
         ${showmeta ? `<span class="episodes">${showmeta}</span>` : ""}
         ${runtimeTxt ? `<span class="runtime">${runtimeTxt}</span>` : ""}
         ${directorTxt ? `<span class="director">${directorTxt}</span>` : ""}
@@ -1066,6 +1097,13 @@ function card(it, list, showLists = false) {
         ${it.genres ? `<span class="genres">${it.genres}</span>` : ""}
       </div>
       ${it.overview ? `<p class="overview">${it.overview}</p>` : ""}
+      ${
+        showBuzz && (it.buzz_headlines || []).length
+          ? `<ul class="buzz-headlines">${it.buzz_headlines
+              .map((h) => `<li>${esc(h)}</li>`)
+              .join("")}</ul>`
+          : ""
+      }
       ${
         multi
           ? ""
@@ -1199,6 +1237,38 @@ function card(it, list, showLists = false) {
           render();
         })
         .catch((err) => toast(err.message, true));
+    });
+
+  const oscarBtn = el.querySelector(".oscar-btn");
+  if (oscarBtn)
+    oscarBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const on = !it.oscar;
+      oscarBtn.disabled = true;
+      try {
+        const updated = await api(`/api/items/${it.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ oscar: on }),
+        });
+        Object.assign(it, updated);
+        render();
+        if (on) {
+          toast("Oscar contender — fetching buzz…");
+          const res = await api("/api/oscar/refresh", {
+            method: "POST",
+            body: JSON.stringify({ id: it.id }),
+          });
+          const fresh = (res.items || [])[0];
+          if (fresh) {
+            Object.assign(it, fresh);
+            render();
+          }
+        }
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        oscarBtn.disabled = false;
+      }
     });
 
   const countBtn = el.querySelector(".watch-count");
@@ -1714,6 +1784,7 @@ function buildTabs() {
   const color = {
     Spin: "cspin",
     Leaderboard: "cspin",
+    Oscars: "cspin",
     2026: "cwhite",
     "Currently Watching": "cwhite",
     Archive: "cwhite",
@@ -1750,6 +1821,7 @@ function buildTabs() {
     (n) =>
       n !== "2026" &&
       n !== "Currently Watching" &&
+      n !== "Oscars" &&
       n !== "Taste Archive" &&
       !CATS.includes(n) &&
       !/^Archive \d{4}$/.test(n),
@@ -1779,7 +1851,7 @@ function buildTabs() {
   buildDrop("Movies Archive", [...MOVIE_YEARS, "Taste Movies"]);
   buildDrop("Shows Archive", [...SHOW_YEARS, "Taste Shows"]);
 
-  tabsEl.appendChild(group("left", ["Spin", "Leaderboard"]));
+  tabsEl.appendChild(group("left", ["Spin", "Leaderboard", "Oscars"]));
   tabsEl.appendChild(group("mid", ["2026", "Currently Watching"]));
 
   const right = document.createElement("div");
@@ -1992,6 +2064,7 @@ function render() {
   const genreBar = document.getElementById("genre-bar");
   const spin = list === "spin";
   const board = list === "Leaderboard";
+  const oscars = list === "Oscars";
   tabSearchWrap.classList.toggle("hidden", spin || board);
   if (spin) {
     itemsEl.classList.add("hidden");
@@ -2013,14 +2086,16 @@ function render() {
     countEl.textContent = "";
     return;
   }
-  genreBar.classList.remove("hidden");
+  genreBar.classList.toggle("hidden", oscars);
   slotView.classList.add("hidden");
   boardView.classList.add("hidden");
   itemsEl.classList.remove("hidden");
-  buildGenres(list);
+  if (!oscars) buildGenres(list);
   const q = tabQuery.trim().toLowerCase();
   const gs = genreSel[list] || [];
-  let shown = items.filter((x) => (x.lists || []).includes(list));
+  let shown = oscars
+    ? items.filter((x) => x.oscar)
+    : items.filter((x) => (x.lists || []).includes(list));
   if (list === "Shows Archive") {
     const seen = new Set(shown.map((x) => x.id));
     for (const x of items) {
@@ -2035,8 +2110,16 @@ function render() {
     }
   }
   if (q) {
-    shown = items.filter((x) => (x.title || "").toLowerCase().includes(q));
+    const pool = oscars ? items.filter((x) => x.oscar) : items;
+    shown = pool.filter((x) => (x.title || "").toLowerCase().includes(q));
     shown.sort((a, b) => a.title.localeCompare(b.title));
+  } else if (oscars) {
+    // Contenders are ranked by the freshest online buzz, unscored last.
+    shown.sort(
+      (a, b) =>
+        (b.buzz ?? -1) - (a.buzz ?? -1) ||
+        a.title.localeCompare(b.title),
+    );
   } else {
     if (gs.length)
       shown = shown.filter((x) => gs.some((g) => itemCats(x).includes(g)));
@@ -2141,7 +2224,24 @@ function render() {
   }
   countEl.textContent = q
     ? `${shown.length} match${shown.length === 1 ? "" : "es"} across all tabs`
-    : `${expandedCount} in "${list}"`;
+    : oscars
+      ? `${shown.length} contender${shown.length === 1 ? "" : "s"}`
+      : `${expandedCount} in "${list}"`;
+  const oscarBar = document.getElementById("oscar-bar");
+  oscarBar.classList.toggle("hidden", !oscars);
+  if (oscars) {
+    const stamps = shown
+      .map((x) => x.buzz_at)
+      .filter(Boolean)
+      .map(String)
+      .sort();
+    const latest = stamps[stamps.length - 1];
+    document.getElementById("oscar-status").textContent =
+      (shown.length
+        ? `${shown.length} flagged contender${shown.length === 1 ? "" : "s"}`
+        : "Flag contenders with the 🏆 on any movie") +
+      (latest ? ` · buzz updated ${fmtDate(latest.slice(0, 10))}` : "");
+  }
   itemsEl.innerHTML = "";
   if (isShowsYear) {
     const y = list.split(" ")[1];
@@ -2193,7 +2293,9 @@ function render() {
       itemsEl.appendChild(card(it, q ? bestTab(it) : list, !!q));
   } else {
     for (const it of shown)
-      itemsEl.appendChild(card(it, q ? bestTab(it) : list, !!q));
+      itemsEl.appendChild(
+        card(it, oscars || q ? bestTab(it) : list, oscars || !!q, oscars),
+      );
   }
   justUnpinned = null;
   const provLabels = provSel
@@ -2204,9 +2306,11 @@ function render() {
   );
   emptyEl.textContent = q
     ? `No "${tabQuery.trim()}" matches anywhere.`
-    : (gs.length || provSel.length) && shown.length === 0
-      ? `No "${filters}" titles in "${list}".`
-      : `Nothing in "${list}" yet. Add titles to the "${list}" tab in the spreadsheet and run Sync.`;
+    : oscars
+      ? "No Oscar contenders yet. Tap the 🏆 on any movie to flag it."
+      : (gs.length || provSel.length) && shown.length === 0
+        ? `No "${filters}" titles in "${list}".`
+        : `Nothing in "${list}" yet. Add titles to the "${list}" tab in the spreadsheet and run Sync.`;
   emptyEl.classList.toggle("hidden", shown.length > 0);
 }
 
@@ -2264,6 +2368,32 @@ tabSearchClear.addEventListener("click", () => {
   tabQuery = "";
   tabSearchEl.value = "";
   render();
+});
+
+document.getElementById("oscar-refresh").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const was = btn.textContent;
+  btn.textContent = "Refreshing…";
+  try {
+    const res = await api("/api/oscar/refresh", {
+      method: "POST",
+      body: "{}",
+    });
+    const n = res.updated || 0;
+    toast(
+      n
+        ? `Buzz refreshed for ${n} contender${n === 1 ? "" : "s"}`
+        : "No contenders to refresh yet",
+    );
+    await load();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = was;
+  }
 });
 
 document.addEventListener("click", (e) => {

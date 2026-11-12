@@ -201,6 +201,27 @@ if (!cols.some((c) => c.name === "di_confirmed")) {
     "ALTER TABLE items ADD COLUMN di_confirmed INTEGER NOT NULL DEFAULT 0",
   );
 }
+// Oscar season. `oscar` is the manual contender flag; the buzz_* columns are a
+// cached snapshot of what the web is saying (Google News mentions plus TMDB
+// popularity) so the Oscars tab can rank titles without a network call.
+if (!cols.some((c) => c.name === "oscar")) {
+  db.run("ALTER TABLE items ADD COLUMN oscar INTEGER NOT NULL DEFAULT 0");
+}
+if (!cols.some((c) => c.name === "buzz")) {
+  db.run("ALTER TABLE items ADD COLUMN buzz REAL");
+}
+if (!cols.some((c) => c.name === "buzz_news")) {
+  db.run("ALTER TABLE items ADD COLUMN buzz_news INTEGER");
+}
+if (!cols.some((c) => c.name === "buzz_awards")) {
+  db.run("ALTER TABLE items ADD COLUMN buzz_awards INTEGER");
+}
+if (!cols.some((c) => c.name === "buzz_at")) {
+  db.run("ALTER TABLE items ADD COLUMN buzz_at TEXT");
+}
+if (!cols.some((c) => c.name === "buzz_headlines")) {
+  db.run("ALTER TABLE items ADD COLUMN buzz_headlines TEXT");
+}
 // Deletes are soft for a short window. The spreadsheet reconciles moves by
 // deleting the title from its old tab and adding it to the new one; if the
 // delete hard-removed the row, the add would mint a new id and any open page
@@ -302,6 +323,14 @@ export type Item = {
   di_confirmed: boolean;
   runtime: number | null;
   director: string | null;
+  // Oscar season: a manually flagged contender, plus a cached snapshot of its
+  // online buzz that the Oscars tab ranks by.
+  oscar: boolean;
+  buzz: number | null;
+  buzz_news: number | null;
+  buzz_awards: number | null;
+  buzz_at: string | null;
+  buzz_headlines: string[];
 };
 
 type Row = Omit<
@@ -314,6 +343,7 @@ type Row = Omit<
   | "episode_progress"
   | "season_counts"
   | "season_dates"
+  | "buzz_headlines"
 > & {
   lists: string | null;
   providers: string | null;
@@ -321,6 +351,7 @@ type Row = Omit<
   episode_progress: string | null;
   season_counts: string | null;
   season_dates: string | null;
+  buzz_headlines: string | null;
 };
 
 function rowToItem(row: Row): Item {
@@ -368,6 +399,13 @@ function rowToItem(row: Row): Item {
       season_dates = JSON.parse(row.season_dates);
     } catch {}
   }
+  let buzz_headlines: string[] = [];
+  if (row.buzz_headlines) {
+    try {
+      const parsed = JSON.parse(row.buzz_headlines);
+      if (Array.isArray(parsed)) buzz_headlines = parsed.map(String);
+    } catch {}
+  }
   return {
     ...row,
     providers,
@@ -375,6 +413,7 @@ function rowToItem(row: Row): Item {
     episode_progress,
     season_counts,
     season_dates,
+    buzz_headlines,
     lists: row.lists ? row.lists.split(",").filter(Boolean) : [],
     positions: {},
     flags: {},
@@ -383,6 +422,7 @@ function rowToItem(row: Row): Item {
     rewatch: !!row.rewatch,
     watch_count: row.watch_count ?? 0,
     di_confirmed: !!row.di_confirmed,
+    oscar: !!row.oscar,
     current_season: row.current_season ?? null,
     pinned: row.pinned ?? 0,
   };
@@ -501,6 +541,12 @@ export function createItem(
    | "current_season"
    | "pinned"
    | "di_confirmed"
+   | "oscar"
+   | "buzz"
+   | "buzz_news"
+   | "buzz_awards"
+   | "buzz_at"
+   | "buzz_headlines"
   >,
   positions?: Record<string, number>,
 ): Item {
@@ -608,6 +654,12 @@ export function updateItem(
       | "director"
       | "pinned"
       | "di_confirmed"
+      | "oscar"
+      | "buzz"
+      | "buzz_news"
+      | "buzz_awards"
+      | "buzz_at"
+      | "buzz_headlines"
       | "title"
       | "year"
       | "poster"
@@ -641,6 +693,7 @@ export function updateItem(
     "episode_progress",
     "season_counts",
     "season_dates",
+    "buzz_headlines",
   ]);
   for (const [k, v] of Object.entries(fields)) {
     if (v !== undefined) {
@@ -650,7 +703,7 @@ export function updateItem(
           ? v == null
             ? null
             : JSON.stringify(v)
-          : k === "theater" || k === "rewatch"
+          : k === "theater" || k === "rewatch" || k === "oscar"
             ? v
               ? 1
               : 0

@@ -36,6 +36,7 @@ import {
 } from "./sheet";
 import { transferToShows2026 } from "./archive";
 import { tmdb, detailFrom, directorFrom, runtimeFrom, IMG } from "./tmdb";
+import { refreshOscarBuzz } from "./oscar";
 
 function internal(c: { req: { header: (k: string) => string | undefined } }) {
   return c.req.header("x-internal") === "1";
@@ -456,6 +457,7 @@ const PATCH_FIELDS = [
   "current_season",
   "pinned",
   "di_confirmed",
+  "oscar",
   "title",
   "year",
   "poster",
@@ -811,6 +813,17 @@ export function registerItems(app: Hono) {
     }
     let updated = updateItem(id, fields);
     if (!updated) return c.json({ error: "not found" }, 404);
+    // Flagging a contender kicks off a buzz refresh in the background; the
+    // Oscars tab can also ask for one explicitly.
+    if (fields.oscar === true && !before.oscar && updated.kind === "movie") {
+      const flagged = updated;
+      void refreshOscarBuzz([id]).catch((err) =>
+        console.warn(
+          `oscar: refresh after flag failed for "${flagged.title}":`,
+          err,
+        ),
+      );
+    }
     updated = ensureShows2026(updated as Item);
     updated = transferToShows2026(updated as Item);
     const hasScore =
@@ -1439,6 +1452,14 @@ export function registerItems(app: Hono) {
       reference: positioned.reference,
     });
     return c.json(positioned);
+  });
+
+  app.post("/api/oscar/refresh", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { id?: unknown };
+    const id = typeof body.id === "string" && body.id ? body.id : undefined;
+    if (id && !getItemById(id)) return c.json({ error: "not found" }, 404);
+    const result = await refreshOscarBuzz(id ? [id] : undefined);
+    return c.json(result);
   });
 
   repairOrphanRows();

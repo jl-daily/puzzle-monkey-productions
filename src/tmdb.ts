@@ -16,6 +16,9 @@ export type TmdbResult = {
   episode_run_time?: number[];
   created_by?: { name?: string }[];
   crew?: { name?: string; job?: string }[];
+  popularity?: number;
+  vote_average?: number;
+  vote_count?: number;
   results?: TmdbResult[];
 };
 

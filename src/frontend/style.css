@@ -931,6 +931,48 @@ mark {
   cursor: default;
 }
 
+/* Oscars tab: refresh bar + gold accents for flagged contenders. */
+#oscar-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 24px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid #f5b301;
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--text2);
+}
+
+#oscar-bar.hidden {
+  display: none;
+}
+
+#oscar-bar button {
+  padding: 6px 12px;
+  border: 1px solid #f5b301;
+  border-radius: 6px;
+  background: transparent;
+  color: #f5b301;
+  font: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+#oscar-bar button:hover:not(:disabled) {
+  background: #f5b301;
+  color: #0f0f0f;
+}
+
+#oscar-bar button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 #items {
   padding: 16px 24px;
   display: flex;
@@ -1067,6 +1109,92 @@ mark {
   background: var(--surface2);
   color: var(--text2);
   flex-shrink: 0;
+}
+
+.oscar-btn {
+  font-size: 15px;
+  line-height: 1;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.4;
+  filter: grayscale(1);
+  transition:
+    opacity 0.15s ease,
+    filter 0.15s ease,
+    background 0.15s ease;
+}
+
+.oscar-btn:hover {
+  opacity: 0.85;
+}
+
+.oscar-btn.on {
+  opacity: 1;
+  filter: none;
+  border-color: #f5b301;
+  background: rgba(245, 179, 1, 0.14);
+  box-shadow: 0 0 0 1px rgba(245, 179, 1, 0.35) inset;
+}
+
+.oscar-btn:disabled {
+  cursor: wait;
+}
+
+.oscar-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f5b301;
+  border: 1px solid rgba(245, 179, 1, 0.35);
+  background: rgba(245, 179, 1, 0.12);
+  padding: 2px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.buzz {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f5b301;
+  border: 1px solid rgba(245, 179, 1, 0.35);
+  background: rgba(245, 179, 1, 0.08);
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.buzz.pending {
+  color: var(--text2);
+  border-color: var(--border);
+  background: var(--surface2);
+}
+
+.buzz-link {
+  font-size: 11px;
+  color: var(--text2);
+  text-decoration: none;
+  border-bottom: 1px dotted var(--border);
+  flex-shrink: 0;
+}
+
+.buzz-link:hover {
+  color: var(--accent);
+}
+
+.buzz-headlines {
+  margin: 2px 0 8px;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+
+.buzz-headlines li {
+  margin: 1px 0;
 }
 
 .flag {
@@ -1475,7 +1603,12 @@ mark {
   padding: 1px 8px;
   border: 1px solid var(--purple);
   border-radius: 999px;
-  flex-shrink: 0;
+  /* Membership can be long (year + archive + taste tabs); let it wrap inside
+     the card instead of widening the whole page. */
+  flex: 0 1 auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .episodes {
@@ -1973,7 +2106,8 @@ mark {
   }
 
   #results,
-  #tidy-bar {
+  #tidy-bar,
+  #oscar-bar {
     margin-left: 16px;
     margin-right: 16px;
   }
@@ -2010,6 +2144,23 @@ mark {
   .director {
     flex-shrink: 1;
     min-width: 0;
+  }
+
+  /* Oscars cards are text-heavy (buzz, headlines). Give them the full width
+     instead of a narrow column beside the poster. */
+  .oscar-card {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .oscar-card .poster {
+    width: 72px;
+    height: 108px;
+  }
+
+  .oscar-card .title-row h3 {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   #items {
