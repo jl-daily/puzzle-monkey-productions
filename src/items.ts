@@ -158,6 +158,43 @@ function blockedFromList(it: Item, list: string): boolean {
   return seenByDianaOnly(it) && list === TABS.MOVIES;
 }
 
+// How long a brand-new item is assumed to still be on its way into the sheet.
+// doSync runs every five minutes and reads "no row on any tab" as a deletion,
+// while the sheet gateway can take tens of seconds per write (it queued a
+// single add for 40s on 2026-11-14). Four films added that evening were deleted
+// three to nine minutes later because their rows had not landed yet.
+const NEW_ITEM_GRACE_MS = 2 * 60 * 60 * 1000;
+
+// Was this item created so recently that a missing sheet row means "the push
+// hasn't landed", not "the user deleted it"? created_at is SQLite's UTC
+// "YYYY-MM-DD HH:MM:SS".
+function recentlyAdded(it: Item): boolean {
+  const t = Date.parse(it.created_at.replace(" ", "T") + "Z");
+  return Number.isFinite(t) && Date.now() - t < NEW_ITEM_GRACE_MS;
+}
+
+// Put a title's rows back on every list it belongs to. Used when the sheet
+// tries to delete something it simply hasn't caught up with yet: keeping the
+// item without its rows would just make the next sync delete it again.
+function restoreSheetRows(it: Item): void {
+  for (const list of it.lists) {
+    void pushSheet({
+      op: "add",
+      tab: list,
+      title: it.title,
+      year: it.year,
+      kind: it.kind,
+      status: it.status,
+      genres: it.genres,
+      taste_score: it.taste_score,
+      j: it.my_rating,
+      d: it.di_rating,
+      date: it.watched_at,
+      reference: it.reference,
+    });
+  }
+}
+
 // Sheet "add" payload for the No Di tab. A Diana-only score lands a movie
 // there, and doSync treats sheet tabs as the source of truth for list
 // membership, so the spreadsheet has to see the move or it would put the movie
@@ -1379,6 +1416,26 @@ export function registerItems(app: Hono) {
           error: "in-progress show",
           detail:
             "the app is tracking episodes for this show; remove it in the app (or clear its episodes) to delete it",
+          item: it,
+        },
+        409,
+      );
+    }
+    // A title the app has just created can look deleted to the sheet while its
+    // row push is still queued: the gateway is slow, doSync runs every five
+    // minutes, and it infers "deleted from the sheet" from a row it can't
+    // find. Treat a recent creation as an unlanded push and restore its rows
+    // instead of dropping the title (and its ratings, buzz and id).
+    if (recentlyAdded(it)) {
+      restoreSheetRows(it);
+      console.warn(
+        `refusing to delete recently added "${it.title}" (${it.id}, created ${it.created_at}); restored its row(s) on ${it.lists.join(", ") || "no lists"}`,
+      );
+      return c.json(
+        {
+          error: "recently added",
+          detail:
+            "this title was added in the last two hours and its sheet rows may still be in flight; keeping it and restoring the rows",
           item: it,
         },
         409,
