@@ -195,6 +195,21 @@ function restoreSheetRows(it: Item): void {
   }
 }
 
+// Which primary list wins when a sync reports more than one? The app stores a
+// single primary per title, but a title that moved tabs can still have a row on
+// the old one. Sheet order is not intent — "Movies" is read before "2026" — so
+// prefer the tab that says the most: a show's active tracking, then a year or
+// archive tab (the title has been watched), then the list the app already has.
+function pickSyncedPrimary(asked: string[], it: Item): string | null {
+  const primaries = asked.filter((l) => PRIMARY_SET.has(l));
+  if (primaries.length <= 1) return null;
+  const watching = primaries.find((l) => l === TABS.CURRENTLY_WATCHING);
+  if (watching) return watching;
+  const watched = primaries.find((l) => !TO_WATCH.has(l));
+  if (watched) return watched;
+  return primaries.find((l) => it.lists.includes(l)) ?? primaries[0];
+}
+
 // Sheet "add" payload for the No Di tab. A Diana-only score lands a movie
 // there, and doSync treats sheet tabs as the source of truth for list
 // membership, so the spreadsheet has to see the move or it would put the movie
@@ -1134,13 +1149,21 @@ export function registerItems(app: Hono) {
   app.put("/api/items/:id/lists", async (c) => {
     const id = c.req.param("id");
     const body = await c.req.json().catch(() => ({}));
-    const given = Array.isArray(body.lists)
-      ? collapsePrimaries(body.lists.map(String))
-      : null;
-    if (!given) return c.json({ error: "lists array required" }, 400);
-    let lists = given;
+    const asked = Array.isArray(body.lists) ? body.lists.map(String) : null;
+    if (!asked) return c.json({ error: "lists array required" }, 400);
+    let lists = collapsePrimaries(asked);
     const it = getItemById(id);
     if (!it) return c.json({ error: "not found" }, 404);
+    // A sync reports every tab it found a row for, and a title that moved
+    // tabs can still have its old row (the app skips removal pushes on the
+    // sync's own requests). Collapsing in sheet order would keep that stale
+    // tab — "Movies" comes before "2026", so a film moved to the year tab was
+    // filed back onto the to-watch list on the next sync.
+    if (isSyncClient(c)) {
+      const keep = pickSyncedPrimary(asked, it);
+      if (keep && !lists.includes(keep))
+        lists = collapsePrimaries([keep, ...asked]);
+    }
     // A bulk reconcile may not un-list a show that is mid-season. doSync
     // derives list membership from the tabs it can read, and the spreadsheet
     // routinely lacks the row the app just pushed — the gateway queues each
@@ -1168,15 +1191,12 @@ export function registerItems(app: Hono) {
       deleteItem(id);
       return c.json({ deleted: true });
     }
-    if (!internal(c)) {
-      for (const t of it.lists) {
-        if (!lists.includes(t) && t !== TABS.SPIN)
-          void pushSheet(removeCmd(it, t));
-      }
-    }
     const updated = setItemLists(id, lists);
     if (!updated) return c.json({ error: "not found" }, 404);
     if (!internal(c)) {
+      // Destination row first, source rows second: the gateway is slow and
+      // doSync reads "no row on any tab" as a deletion, so removing first
+      // leaves a window where a real title looks deleted.
       for (const t of lists) {
         if (!it.lists.includes(t) && t !== TABS.SPIN)
           void pushSheet({
@@ -1192,6 +1212,29 @@ export function registerItems(app: Hono) {
             d: updated.di_rating,
             date: updated.watched_at,
           });
+      }
+      for (const t of it.lists) {
+        if (!lists.includes(t) && t !== TABS.SPIN)
+          void pushSheet(removeCmd(it, t));
+      }
+    }
+    // The sync has no removal step of its own, so a stale row on the tab a
+    // title left survives forever and keeps voting for that tab. When the app
+    // kept a year/archive tab over a to-watch row, the to-watch row is the
+    // leftover (the film is watched); drop it so the sheet agrees. Other
+    // duplicate primaries are left alone — they predate this and picking a
+    // side there would be a guess.
+    const kept = lists.find((l) => PRIMARY_SET.has(l));
+    if (
+      isSyncClient(c) &&
+      updated.kind === "movie" &&
+      kept &&
+      kept !== TABS.CURRENTLY_WATCHING &&
+      !TO_WATCH.has(kept)
+    ) {
+      for (const t of asked) {
+        if (PRIMARY_SET.has(t) && !lists.includes(t))
+          void pushSheet(removeCmd(updated, t));
       }
     }
     maybePullTaste(updated);
