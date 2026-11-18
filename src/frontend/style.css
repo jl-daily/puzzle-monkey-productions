@@ -973,6 +973,22 @@ mark {
   cursor: wait;
 }
 
+/* Oscars tab: a heading per group (unseen on top, seen below). */
+#items > .oscar-group {
+  margin: 6px 0 -2px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+
+#items > .oscar-group:not(:first-child) {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
 #items {
   padding: 16px 24px;
   display: flex;

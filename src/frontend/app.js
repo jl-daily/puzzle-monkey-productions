@@ -2045,6 +2045,20 @@ function sortDefault(shown, list) {
   return shown;
 }
 
+// Has James already watched this one? The app stamps watched_at (and files the
+// title on 2026 / an archive) as soon as he has; a score or a watch count is
+// just as good. Diana's rating alone does not make it seen for him.
+function oscarSeen(it) {
+  return !!(
+    it.watched_at ||
+    it.first_watched_at ||
+    it.rewatched_at ||
+    it.ep_finished_at ||
+    it.my_rating != null ||
+    (it.watch_count || 0) > 0
+  );
+}
+
 function render() {
   const tabsEl = document.getElementById("tabs");
   const catsEl = document.getElementById("cats");
@@ -2113,10 +2127,14 @@ function render() {
     const pool = oscars ? items.filter((x) => x.oscar) : items;
     shown = pool.filter((x) => (x.title || "").toLowerCase().includes(q));
     shown.sort((a, b) => a.title.localeCompare(b.title));
+    if (oscars)
+      shown.sort((a, b) => Number(oscarSeen(a)) - Number(oscarSeen(b)));
   } else if (oscars) {
-    // Contenders are ranked by the freshest online buzz, unscored last.
+    // Unseen contenders first, the ones already watched at the bottom; the
+    // freshest online buzz ranks each group.
     shown.sort(
       (a, b) =>
+        Number(oscarSeen(a)) - Number(oscarSeen(b)) ||
         (b.buzz ?? -1) - (a.buzz ?? -1) ||
         a.title.localeCompare(b.title),
     );
@@ -2291,11 +2309,23 @@ function render() {
     }
     for (const it of rest)
       itemsEl.appendChild(card(it, q ? bestTab(it) : list, !!q));
+  } else if (oscars) {
+    // Two labelled groups: what's still unwatched on top, what he's seen
+    // below, so the tab reads as a to-watch shortlist first.
+    const group = (label, arr) => {
+      if (!arr.length) return;
+      const head = document.createElement("div");
+      head.className = "oscar-group";
+      head.textContent = `${label} (${arr.length})`;
+      itemsEl.appendChild(head);
+      for (const it of arr)
+        itemsEl.appendChild(card(it, bestTab(it), true, true));
+    };
+    group("Haven’t seen", shown.filter((it) => !oscarSeen(it)));
+    group("Seen", shown.filter((it) => oscarSeen(it)));
   } else {
     for (const it of shown)
-      itemsEl.appendChild(
-        card(it, oscars || q ? bestTab(it) : list, oscars || !!q, oscars),
-      );
+      itemsEl.appendChild(card(it, q ? bestTab(it) : list, !!q));
   }
   justUnpinned = null;
   const provLabels = provSel
