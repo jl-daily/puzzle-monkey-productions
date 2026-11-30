@@ -1,9 +1,16 @@
 import { Hono } from "hono";
-import { serveStatic } from "hono/bun";
 import { cors } from "hono/cors";
 import { networkInterfaces } from "node:os";
 import { registerItems } from "./items";
 import { registerEpisodes } from "./episodes";
+
+const IS_BUN = typeof (globalThis as { Bun?: unknown }).Bun !== "undefined";
+
+// Static files come from whichever runtime is running: bun:sqlite/Node share
+// the same code, but the static middleware is adapter-specific.
+const { serveStatic } = (IS_BUN
+  ? await import("hono/bun")
+  : await import("@hono/node-server/serve-static")) as any;
 
 const app = new Hono();
 app.use(cors());
@@ -38,4 +45,12 @@ if (!process.env.TASTE_REFRESH_TOKEN) {
   );
 }
 console.log(`On your phone: http://${ip}:${PORT}`);
+
+// Under Node there is no Bun.serve default export to pick up, so start the
+// listener ourselves. Bun keeps using the export below.
+if (!IS_BUN) {
+  const { serve } = await import("@hono/node-server");
+  serve({ fetch: app.fetch, port: PORT, hostname: "0.0.0.0" });
+}
+
 export default { port: PORT, hostname: "0.0.0.0", fetch: app.fetch };
