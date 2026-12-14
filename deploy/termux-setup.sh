@@ -3,7 +3,10 @@
 # Run from Termux after copying movie-app-phone.tar.gz into ~/.
 set -euo pipefail
 
-pkg install -y nodejs
+pkg install -y nodejs python python-pip
+# Taste.io lookups shell out to taste.py, which needs curl_cffi's browser TLS
+# impersonation to get past Cloudflare. Without this every lookup is null.
+pip install --no-cache-dir curl_cffi
 
 mkdir -p "$HOME/movie-app"
 tar xzf "$HOME/movie-app-phone.tar.gz" -C "$HOME/movie-app"

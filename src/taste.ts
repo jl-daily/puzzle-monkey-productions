@@ -1,6 +1,15 @@
+import { existsSync } from "node:fs";
+
 const IS_BUN = typeof (globalThis as { Bun?: unknown }).Bun !== "undefined";
 const PY_DIR = (import.meta as any).dir ?? (import.meta as any).dirname ?? ".";
-const PY = PY_DIR + "/../taste.py";
+
+// The script sits next to the source (src/../taste.py) when run from TypeScript,
+// and next to the bundled server.js on the phone. Check both, then the cwd, so
+// the same build works from either layout.
+const PY =
+  [PY_DIR + "/taste.py", PY_DIR + "/../taste.py", "taste.py"].find((p) =>
+    existsSync(p),
+  ) ?? PY_DIR + "/../taste.py";
 
 // Runs taste.py and returns its stdout. Bun.spawn has no Node equivalent, so
 // the child-process call is chosen per runtime; failures return "" and the
