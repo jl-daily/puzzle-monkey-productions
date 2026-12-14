@@ -2934,18 +2934,188 @@ function slotSymbols(pool) {
   };
 }
 
-function reveal(winner) {
-  const c = itemCats(winner);
-  const g = c[0] || winner.genres || "";
-  const p = winner.poster
-    ? `<img class="poster" src="${winner.poster}" alt="" onerror="this.style.visibility='hidden'" />`
-    : `<div class="poster placeholder">${(winner.title[0] || "").toUpperCase()}</div>`;
-  slotResult.innerHTML = `${p}
-    <div class="slot-win">
-      <strong>${winner.title}</strong>
-      <span class="slot-tag">${winner.year || ""}${g ? " · " + g : ""}${winner.kind === "tv" ? " · Show" : ""}</span>
-      ${refLine(winner)}
+function spinPosterHtml(it) {
+  return it.poster
+    ? `<img class="poster" src="${it.poster}" alt="" onerror="this.style.visibility='hidden'" />`
+    : `<div class="poster placeholder">${esc((it.title[0] || "").toUpperCase())}</div>`;
+}
+
+// Spin / Genre Night winner, laid out like a Movies-tab card: the title links
+// to its Taste page, the Oscar and Diana-confirmed toggles sit in the title
+// row, and Taste/Letterboxd/meta chips follow below. attachSpinButtons()
+// wires the toggles + retry chips exactly as card() does.
+function spinWinHtml(it) {
+  const c = itemCats(it);
+  const g = c[0] || it.genres || "";
+  const tasteColor =
+    it.taste_score != null
+      ? `hsl(${Math.round(
+          (Math.min(100, Math.max(0, it.taste_score)) / 100) * 120,
+        )}, 85%, 42%)`
+      : "";
+  const runtimeTxt = it.runtime
+    ? it.kind === "tv"
+      ? `~${fmtRuntime(it.runtime)} eps`
+      : fmtRuntime(it.runtime)
+    : "";
+  const directorTxt = it.director
+    ? `${it.kind === "tv" ? "Created by" : "Director"}: ${it.director}`
+    : "";
+  return `<div class="slot-win">
+      <div class="title-row">
+        <strong><a href="#" class="taste-link" data-title="${esc(it.title)}" data-kind="${it.kind}" data-year="${esc(it.year || "")}" data-href="${tasteHref(it)}">${esc(it.title)}</a></strong>
+        ${it.year ? `<span class="year">${esc(it.year)}</span>` : ""}
+        ${
+          it.kind === "movie"
+            ? `<button class="oscar-btn${it.oscar ? " on" : ""}" title="${
+                it.oscar
+                  ? "Oscar contender — click to remove"
+                  : "Flag as an Oscar contender"
+              }" aria-pressed="${it.oscar ? "true" : "false"}">🏆</button>`
+            : ""
+        }
+        ${pinBtnHtml(it)}
+        <button class="confirm-btn${it.di_confirmed ? " on" : ""}" title="${
+          it.di_confirmed
+            ? "Diana confirmed — stays on the sheet. Click to unmark."
+            : "Mark as confirmed by Diana (stays on the sheet)."
+        }">🧩</button>
+        <span class="badge">${it.kind === "tv" ? "SHOW" : "MOVIE"}</span>
+      </div>
+      <div class="meta spin-meta">
+        ${tasteColor ? `<span class="taste" style="background:${tasteColor}">Taste ${it.taste_score}</span>` : `<button class="taste retry" title="Look up this title's Taste score on taste.io">Taste ?</button>`}
+        ${letterboxdChip(it)}
+        ${
+          it.oscar
+            ? `<span class="oscar-tag" title="Flagged as an Oscar contender">🏆 Oscar contender</span>
+        <span class="buzz${it.buzz == null ? " pending" : ""}" title="${
+          it.buzz == null
+            ? "Buzz hasn't been pulled yet — use Refresh buzz on the Oscars tab"
+            : `${it.buzz_news ?? 0} Oscar stories in the last 60 days · ${it.buzz_awards ?? 0} awards-flavoured · TMDB popularity included`
+        }">Buzz ${it.buzz == null ? "—" : it.buzz}</span>
+        <a class="buzz-link" href="${oscarNewsHref(it.title)}" target="_blank" rel="noopener" title="Open Google News coverage">Oscar news ↗</a>`
+            : ""
+        }
+        ${runtimeTxt ? `<span class="runtime">${runtimeTxt}</span>` : ""}
+        ${directorTxt ? `<span class="director">${esc(directorTxt)}</span>` : ""}
+        ${it.genres ? `<span class="genres">${esc(it.genres)}</span>` : ""}
+      </div>
+      <span class="slot-tag">${esc(it.year || "")}${g ? " · " + esc(g) : ""}${it.kind === "tv" ? " · Show" : ""}</span>
+      ${refLine(it)}
     </div>`;
+}
+
+// Wire the winner's 🏆/🧩/📌 toggles and Taste/Letterboxd retry chips the same
+// way card() does; rerender() repaints just this winner afterwards.
+function attachSpinButtons(container, it, rerender) {
+  const oscarBtn = container.querySelector(".oscar-btn");
+  if (oscarBtn)
+    oscarBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const on = !it.oscar;
+      oscarBtn.disabled = true;
+      try {
+        const updated = await api(`/api/items/${it.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ oscar: on }),
+        });
+        Object.assign(it, updated);
+        rerender();
+        if (on) {
+          toast("Oscar contender — fetching buzz…");
+          const res = await api("/api/oscar/refresh", {
+            method: "POST",
+            body: JSON.stringify({ id: it.id }),
+          });
+          const fresh = (res.items || [])[0];
+          if (fresh) {
+            Object.assign(it, fresh);
+            rerender();
+          }
+        }
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        oscarBtn.disabled = false;
+      }
+    });
+
+  const pinBtn = container.querySelector(".pin-btn");
+  if (pinBtn)
+    pinBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const lvl = it.pinned || 0;
+      api(`/api/items/${it.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ pinned: lvl === 1 ? 0 : 1 }),
+      })
+        .then((updated) => {
+          Object.assign(it, updated);
+          rerender();
+        })
+        .catch((err) => toast(err.message, true));
+    });
+
+  const confirmBtn = container.querySelector(".confirm-btn");
+  if (confirmBtn)
+    confirmBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      api(`/api/items/${it.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ di_confirmed: !it.di_confirmed }),
+      })
+        .then((updated) => {
+          Object.assign(it, updated);
+          rerender();
+        })
+        .catch((err) => toast(err.message, true));
+    });
+
+  const tasteBtn = container.querySelector(".taste.retry");
+  if (tasteBtn)
+    tasteBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (tasteBtn.disabled) return;
+      tasteBtn.disabled = true;
+      tasteBtn.textContent = "Taste …";
+      api(`/api/items/${it.id}/taste`, { method: "POST" })
+        .then((updated) => {
+          Object.assign(it, updated);
+          rerender();
+        })
+        .catch((err) => {
+          tasteBtn.disabled = false;
+          tasteBtn.textContent = "Taste ?";
+          toast(err.message, true);
+        });
+    });
+
+  const lbBtn = container.querySelector(".letterboxd.retry");
+  if (lbBtn)
+    lbBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (lbBtn.disabled) return;
+      lbBtn.disabled = true;
+      lbBtn.innerHTML = '<span class="lb-star">★</span> …';
+      api(`/api/items/${it.id}/letterboxd`, { method: "POST" })
+        .then((updated) => {
+          Object.assign(it, updated);
+          rerender();
+        })
+        .catch((err) => {
+          lbBtn.disabled = false;
+          lbBtn.innerHTML = '<span class="lb-star">★</span> ?';
+          toast(err.message, true);
+        });
+    });
+}
+
+function reveal(winner) {
+  const paint = () => {
+    slotResult.innerHTML = spinPosterHtml(winner) + spinWinHtml(winner);
+    attachSpinButtons(slotResult, winner, paint);
+  };
+  paint();
   slotResult.classList.remove("hidden");
 }
 
@@ -3042,19 +3212,13 @@ function genreNight() {
       nightGenre.classList.remove("spinning");
       nightGenre.textContent = `${genre} Night`;
       for (const it of lineup) {
-        const c = itemCats(it);
-        const g = c[0] || it.genres || "";
-        const p = it.poster
-          ? `<img class="poster" src="${it.poster}" alt="" onerror="this.style.visibility='hidden'" />`
-          : `<div class="poster placeholder">${(it.title[0] || "").toUpperCase()}</div>`;
         const row = document.createElement("div");
         row.className = "night-row";
-        row.innerHTML = `${p}
-          <div>
-            <strong>${it.title}</strong>
-            <span class="slot-tag">${it.year || ""}${g ? " · " + g : ""}${it.kind === "tv" ? " · Show" : ""}</span>
-            ${refLine(it)}
-          </div>`;
+        const paint = () => {
+          row.innerHTML = spinPosterHtml(it) + spinWinHtml(it);
+          attachSpinButtons(row, it, paint);
+        };
+        paint();
         nightResult.appendChild(row);
       }
       nightResult.classList.remove("hidden");

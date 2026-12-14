@@ -476,6 +476,24 @@ body {
   margin-bottom: 2px;
 }
 
+/* Spin winner laid out like a Movies card: title row + meta row. */
+.slot-win .title-row strong {
+  margin-bottom: 0;
+}
+
+.spin-meta {
+  margin-top: 4px;
+}
+
+.night-row .slot-win {
+  flex: 1;
+  min-width: 0;
+}
+
+.night-row .slot-win strong {
+  font-size: 14px;
+}
+
 .slot-tag {
   color: var(--text2);
   font-size: 12px;
@@ -1525,7 +1543,9 @@ mark {
   color: #00e054;
 }
 
-.card .letterboxd.retry {
+.card .letterboxd.retry,
+.slot-win .letterboxd.retry,
+.night-row .letterboxd.retry {
   background: transparent;
   border-style: dashed;
   color: var(--text2);
@@ -1533,18 +1553,24 @@ mark {
   cursor: pointer;
 }
 
-.card .letterboxd.retry:hover {
+.card .letterboxd.retry:hover,
+.slot-win .letterboxd.retry:hover,
+.night-row .letterboxd.retry:hover {
   border-color: #00e054;
   color: var(--text);
 }
 
-.card .letterboxd.retry:disabled {
+.card .letterboxd.retry:disabled,
+.slot-win .letterboxd.retry:disabled,
+.night-row .letterboxd.retry:disabled {
   opacity: 0.6;
   cursor: progress;
 }
 
 /* No score yet: a faint chip that asks taste.io when clicked. */
-.card .taste.retry {
+.card .taste.retry,
+.slot-win .taste.retry,
+.night-row .taste.retry {
   background: transparent;
   border: 1px dashed var(--border);
   color: var(--text2);
@@ -1553,12 +1579,16 @@ mark {
   cursor: pointer;
 }
 
-.card .taste.retry:hover {
+.card .taste.retry:hover,
+.slot-win .taste.retry:hover,
+.night-row .taste.retry:hover {
   border-color: var(--accent);
   color: var(--accent);
 }
 
-.card .taste.retry:disabled {
+.card .taste.retry:disabled,
+.slot-win .taste.retry:disabled,
+.night-row .taste.retry:disabled {
   opacity: 0.6;
   cursor: progress;
 }
