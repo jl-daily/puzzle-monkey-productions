@@ -1501,6 +1501,48 @@ mark {
   flex-shrink: 0;
 }
 
+/* Letterboxd's community average, next to the Taste chip. */
+.letterboxd {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #f4f6f8;
+  background: #14181c;
+  border: 1px solid #2c3440;
+  border-radius: 999px;
+  padding: 1px 8px;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.letterboxd:hover {
+  border-color: #00e054;
+}
+
+.letterboxd .lb-star {
+  color: #00e054;
+}
+
+.card .letterboxd.retry {
+  background: transparent;
+  border-style: dashed;
+  color: var(--text2);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.card .letterboxd.retry:hover {
+  border-color: #00e054;
+  color: var(--text);
+}
+
+.card .letterboxd.retry:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 /* No score yet: a faint chip that asks taste.io when clicked. */
 .card .taste.retry {
   background: transparent;

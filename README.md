@@ -20,6 +20,12 @@ Taste.io lookups go through `taste.py`, which needs
 Cloudflare). Without it every lookup silently returns no score. To fill gaps in
 bulk: `bun src/taste-fill.ts 2026` (add `--dry` to preview).
 
+Letterboxd has no public API; `src/letterboxd.ts` goes TMDB IMDb id →
+`letterboxd.com/imdb/<id>/` (which redirects to the exact film page) and reads
+the page's JSON-LD average. The rating and slug are stored per item, and cards
+show a ★ chip linking to the film. New movies pull it in the background; older
+cards use the ★ ? chip to fetch on demand.
+
 ## Host it 24/7 (Railway)
 
 1. Push this repo to GitHub.

@@ -37,6 +37,7 @@ import {
 import { transferToShows2026 } from "./archive";
 import { tmdb, detailFrom, directorFrom, runtimeFrom, IMG } from "./tmdb";
 import { refreshOscarBuzz } from "./oscar";
+import { letterboxdFor, pullLetterboxd } from "./letterboxd";
 
 function internal(c: { req: { header: (k: string) => string | undefined } }) {
   return c.req.header("x-internal") === "1";
@@ -370,6 +371,7 @@ async function createFromTmdb(
       lists: [],
     });
     if (!created) return null;
+    if (created.kind === "movie") pullLetterboxd(created, d.imdb_id ?? null);
     if (kind === "tv" && Object.keys(counts).length)
       return (
         updateItem(created.id, {
@@ -700,6 +702,7 @@ export function registerItems(app: Hono) {
           }
         }
       }
+      if (ready.kind === "movie") pullLetterboxd(ready);
       return c.json(attach(ready, list));
     }
     const item = await createFromTmdb(tmdbId, kind);
@@ -1294,6 +1297,26 @@ export function registerItems(app: Hono) {
       );
     const updated = updateItem(it.id, { taste_score: score });
     if (updated) pushScore(updated);
+    return c.json(updated ?? it);
+  });
+
+  // Pull the Letterboxd average + film slug for one movie. Used by the card's
+  // retry chip and the one-time backfill; new adds are pulled in the background.
+  app.post("/api/items/:id/letterboxd", async (c) => {
+    const it = getItemById(c.req.param("id"));
+    if (!it) return c.json({ error: "not found" }, 404);
+    if (it.kind !== "movie")
+      return c.json({ error: "Letterboxd only covers movies" }, 400);
+    const found = await letterboxdFor(it.tmdb_id);
+    if (!found)
+      return c.json(
+        { error: `Letterboxd has no page for "${it.title}"` },
+        404,
+      );
+    const updated = updateItem(it.id, {
+      letterboxd_rating: found.rating,
+      letterboxd_slug: found.slug,
+    });
     return c.json(updated ?? it);
   });
 

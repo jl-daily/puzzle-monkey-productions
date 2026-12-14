@@ -76,6 +76,12 @@ const cols = db.query("PRAGMA table_info(items)").all() as { name: string }[];
 if (!cols.some((c) => c.name === "taste_score")) {
   db.run("ALTER TABLE items ADD COLUMN taste_score REAL");
 }
+if (!cols.some((c) => c.name === "letterboxd_rating")) {
+  db.run("ALTER TABLE items ADD COLUMN letterboxd_rating REAL");
+}
+if (!cols.some((c) => c.name === "letterboxd_slug")) {
+  db.run("ALTER TABLE items ADD COLUMN letterboxd_slug TEXT");
+}
 if (!cols.some((c) => c.name === "reference")) {
   db.run("ALTER TABLE items ADD COLUMN reference TEXT");
 }
@@ -285,6 +291,9 @@ export type Item = {
   title: string;
   year: string | null;
   taste_score: number | null;
+  // Letterboxd's community average (0.5–5) and the film slug its page lives at.
+  letterboxd_rating: number | null;
+  letterboxd_slug: string | null;
   genres: string | null;
   overview: string | null;
   poster: string | null;
@@ -527,6 +536,8 @@ export function createItem(
     | "first_watched_at"
     | "watch_count"
     | "created_at"
+    | "letterboxd_rating"
+    | "letterboxd_slug"
     | "review"
     | "positions"
     | "season_entries"
@@ -632,6 +643,8 @@ export function updateItem(
       | "my_rating"
       | "di_rating"
       | "taste_score"
+      | "letterboxd_rating"
+      | "letterboxd_slug"
       | "reference"
       | "watched_at"
       | "first_watched_at"

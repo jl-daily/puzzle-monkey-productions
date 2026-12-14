@@ -1066,6 +1066,7 @@ function card(it, list, showLists = false, showBuzz = false) {
       </div>
       <div class="meta">
         ${tasteColor ? `<span class="taste" style="background:${tasteColor}">Taste ${it.taste_score}</span>` : `<button class="taste retry" title="Look up this title's Taste score on taste.io">Taste ?</button>`}
+        ${letterboxdChip(it)}
         ${scores}
         ${
           it.oscar
@@ -1295,6 +1296,27 @@ function card(it, list, showLists = false, showBuzz = false) {
         .catch((err) => {
           tasteBtn.disabled = false;
           tasteBtn.textContent = "Taste ?";
+          toast(err.message, true);
+        });
+    });
+
+  // Same idea for Letterboxd: movies added before the pull existed (or ones
+  // Letterboxd didn't answer for) can ask again from the card.
+  const lbBtn = el.querySelector(".letterboxd.retry");
+  if (lbBtn)
+    lbBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (lbBtn.disabled) return;
+      lbBtn.disabled = true;
+      lbBtn.innerHTML = '<span class="lb-star">★</span> …';
+      api(`/api/items/${it.id}/letterboxd`, { method: "POST" })
+        .then((updated) => {
+          Object.assign(it, updated);
+          render();
+        })
+        .catch((err) => {
+          lbBtn.disabled = false;
+          lbBtn.innerHTML = '<span class="lb-star">★</span> ?';
           toast(err.message, true);
         });
     });
@@ -2510,6 +2532,19 @@ function esc(s) {
 
 function tasteHref(it) {
   return `/api/taste/url?title=${encodeURIComponent(it.title)}&kind=${it.kind}&year=${encodeURIComponent(it.year || "")}`;
+}
+
+// Letterboxd's community average, linking straight to the film page. Only
+// movies have a page; the average is stored per item by the server.
+function letterboxdChip(it) {
+  if (it.kind !== "movie") return "";
+  if (it.letterboxd_rating == null)
+    return `<button class="letterboxd retry" title="Look up this film's Letterboxd rating">★ ?</button>`;
+  const href = it.letterboxd_slug
+    ? `https://letterboxd.com/film/${it.letterboxd_slug}/`
+    : `https://letterboxd.com/search/films/${encodeURIComponent(it.title)}/`;
+  const n = Number(it.letterboxd_rating).toFixed(1);
+  return `<a class="letterboxd" href="${href}" target="_blank" rel="noopener" title="Letterboxd average: ${n} out of 5"><span class="lb-star">★</span> ${n}</a>`;
 }
 
 document.addEventListener("click", async (e) => {

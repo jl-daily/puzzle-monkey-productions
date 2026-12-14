@@ -19,6 +19,7 @@ export type TmdbResult = {
   popularity?: number;
   vote_average?: number;
   vote_count?: number;
+  imdb_id?: string | null;
   results?: TmdbResult[];
 };
 
