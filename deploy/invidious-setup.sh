@@ -7,6 +7,23 @@
 # resolve DNS against Android (no /etc/resolv.conf). The companion also runs
 # there because the gnu build's TLS/DNS behaviour is the tested one.
 #
+# Egress: all YouTube traffic goes through ~/invidious/egress-proxy/proxy.py
+# (127.0.0.1:8888), a tiny CONNECT proxy that forces IPv4 upstreams. The
+# phone's rotating IPv6 privacy addresses otherwise invalidate PO tokens and
+# googlevideo URLs mid-flight (intermittent 403s). Companion uses it via the
+# PROXY env var; Invidious via the http_proxy config block.
+#
+# Restart caveat: SIGTERM does not propagate through proot-distro, so
+# `sv restart` can hang on the Invidious/companion services. Kill the guest
+# binary instead (pkill -f '[i]nvidious_companion' / '[.]/invidious') and
+# runit restarts it.
+#
+# Supervision caveat: a runsvdir started over SSH gets killed by Android
+# within ~20 minutes (along with its oldest runsv children). The boot-script
+# runsvdir (Termux:Boot context) is the long-lived one; if services lose
+# supervision mid-session, recover each with:
+#   setsid $PREFIX/bin/runsv $SVDIR/<service> >/dev/null 2>&1 </dev/null &
+#
 # One-time staging (done from the Mac):
 #   1. Pull the arm64 image layers from Quay (anonymous token flow), extract
 #      `invidious/` (static binary + assets + config + locales) into
@@ -74,6 +91,10 @@ db:
   host: 127.0.0.1
   port: 5433
   dbname: invidious
+http_proxy:
+  type: http
+  host: 127.0.0.1
+  port: 8888
 EOF
 chmod 600 "$INV/app/config/config.yml"
 
@@ -85,6 +106,7 @@ cat > "$INV/companion-bin/run.sh" <<EOF
 #!/bin/sh
 export SERVER_SECRET_KEY="$COMPANION_KEY"
 export PORT=8282 HOST=127.0.0.1
+export PROXY=http://127.0.0.1:8888
 export CACHE_DIRECTORY=$HOME/invidious/cache
 exec $HOME/invidious/companion-bin/invidious_companion
 EOF
@@ -112,6 +134,14 @@ mk_log() {
 mk_log invidious-db svlog-db
 mk_log invidious-companion svlog-companion
 mk_log invidious svlog-invidious
+mk_log invidious-egress svlog-egress
+
+[ -f "$INV/egress-proxy/proxy.py" ] || { echo "stage ~/invidious/egress-proxy/proxy.py first (see header)"; exit 1; }
+cat > "$P/var/service/invidious-egress/run" <<EOF
+#!/data/data/com.termux/files/usr/bin/sh
+exec $P/bin/python3 $HOME/invidious/egress-proxy/proxy.py
+EOF
+chmod +x "$P/var/service/invidious-egress/run"
 
 cat > "$P/var/service/invidious-db/run" <<EOF
 #!/data/data/com.termux/files/usr/bin/sh
@@ -132,6 +162,7 @@ touch "$P/var/service/postgres/down" 2>/dev/null || true   # stock Termux pg ser
 BOOT="$HOME/.termux/boot/movie-app.sh"
 grep -q 'sv" up invidious' "$BOOT" || cat >> "$BOOT" <<EOF
 "$P/bin/sv" up invidious-db 2>/dev/null || true
+"$P/bin/sv" up invidious-egress 2>/dev/null || true
 "$P/bin/sv" up invidious-companion 2>/dev/null || true
 "$P/bin/sv" up invidious 2>/dev/null || true
 EOF
