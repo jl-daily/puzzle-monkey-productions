@@ -120,9 +120,12 @@ exec ./invidious
 EOF
 chmod +x "$INV/app/run-invidious.sh"
 
-# Guest CA bundle for the static binary's TLS (Alpine cert.pem path differs).
+# Guest CA bundle for the static binary's TLS (Alpine cert.pem path differs),
+# plus tzdata: Crystal looks up zone names like US/Eastern (stored from the
+# client's timezone cookie) in /usr/share/zoneinfo, and Debian 13's tzdata
+# dropped the legacy US/* links — recreate them as symlinks.
 proot-distro login debian -- sh -c \
-  'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates; ln -sf certs/ca-certificates.crt /etc/ssl/cert.pem' >/dev/null 2>&1 || true
+  'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates tzdata; ln -sf certs/ca-certificates.crt /etc/ssl/cert.pem; mkdir -p /usr/share/zoneinfo/US; ln -sf ../America/New_York /usr/share/zoneinfo/US/Eastern; ln -sf ../America/Chicago /usr/share/zoneinfo/US/Central; ln -sf ../America/Denver /usr/share/zoneinfo/US/Mountain; ln -sf ../America/Los_Angeles /usr/share/zoneinfo/US/Pacific; ln -sf ../America/Anchorage /usr/share/zoneinfo/US/Alaska; ln -sf ../Pacific/Honolulu /usr/share/zoneinfo/US/Hawaii; ln -sf ../America/Phoenix /usr/share/zoneinfo/US/Arizona' >/dev/null 2>&1 || true
 
 # --- runit services ------------------------------------------------------------
 mk_log() {
