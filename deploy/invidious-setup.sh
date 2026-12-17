@@ -75,7 +75,9 @@ fi
 umask 077
 cat > "$INV/app/config/config.yml" <<EOF
 host_binding: 0.0.0.0
-port: 3003
+# Backend port is 3005; the Shorts-filter proxy owns the public 3003 and
+# forwards here (external_port stays 3003 so generated URLs use the filter).
+port: 3005
 external_port: 3003
 https_only: false
 statistics_enabled: false
