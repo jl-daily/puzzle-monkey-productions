@@ -58,7 +58,15 @@ export function registerEpisodes(app: Hono) {
       const known = Object.keys(counts || {}).map(Number);
       s = known.length ? Math.min(...known) : 1;
     }
-    if (!counts || counts[s] == null) {
+    // Refresh counts when the season is unknown OR is the latest known one:
+    // TMDB lists a new season's episodes gradually, so its cached count can
+    // lag (e.g. 1 of 10 listed) and would finish the season after one tap.
+    const knownSeasons = counts ? Object.keys(counts).map(Number) : [];
+    if (
+      !counts ||
+      counts[s] == null ||
+      s === Math.max(0, ...knownSeasons)
+    ) {
       try {
         const d = await tmdb(`/tv/${item.tmdb_id}`);
         counts = {};

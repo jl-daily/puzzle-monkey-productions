@@ -387,26 +387,25 @@ async function createFromTmdb(
 }
 
 // Seed a show at the season the user is on: set current_season, stamp that
-// season's start date, and mark it watching. If the chosen season isn't in the
-// cached counts (e.g. a freshly released season), refresh counts from TMDB
-// first so the tracker actually shows it.
+// season's start date, and mark it watching. Counts are always refreshed from
+// TMDB: a brand-new season's episode_count lags while episodes are listed
+// (it can read 1 for a 10-episode season), and a cached partial count would
+// make the tracker "finish" the season after a single episode.
 async function startSeason(it: Item, season: number): Promise<Item> {
   if (it.kind !== "tv") return it;
   let cur = it;
-  if (cur.season_counts == null || cur.season_counts[season] == null) {
-    try {
-      const d = await tmdb(`/tv/${cur.tmdb_id}`);
-      const c: Record<string, number> = {};
-      for (const sn of d.seasons || [])
-        if (sn.season_number > 0) c[sn.season_number] = sn.episode_count;
-      const u = updateItem(cur.id, {
-        season_counts: c,
-        seasons: Object.keys(c).length || null,
-        episodes: Object.values(c).reduce((n, e) => n + e, 0) || null,
-      });
-      if (u) cur = u;
-    } catch {}
-  }
+  try {
+    const d = await tmdb(`/tv/${cur.tmdb_id}`);
+    const c: Record<string, number> = {};
+    for (const sn of d.seasons || [])
+      if (sn.season_number > 0) c[sn.season_number] = sn.episode_count;
+    const u = updateItem(cur.id, {
+      season_counts: c,
+      seasons: Object.keys(c).length || null,
+      episodes: Object.values(c).reduce((n, e) => n + e, 0) || null,
+    });
+    if (u) cur = u;
+  } catch {}
   const dates = { ...(cur.season_dates || {}) };
   if (!dates[season])
     dates[season] = { started_at: today(), finished_at: null };
