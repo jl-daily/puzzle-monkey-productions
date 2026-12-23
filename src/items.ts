@@ -16,7 +16,7 @@ import {
   setListAddedAt,
   topPosition,
 } from "./db";
-import type { Item } from "./db";
+import type { Item, MovieViewing } from "./db";
 import { watchProviders } from "./providers";
 import { normTitle, tasteScore, tasteUrl } from "./taste";
 import {
@@ -41,6 +41,106 @@ import { letterboxdFor, pullLetterboxd } from "./letterboxd";
 
 function internal(c: { req: { header: (k: string) => string | undefined } }) {
   return c.req.header("x-internal") === "1";
+}
+
+// --- Movie viewings -----------------------------------------------------------
+// A movie's review/scores live per-viewing (shared J+D per watch, mirroring
+// one sheet row). The item's top-level fields always mirror the LAST viewing
+// so every existing read path (cards, spin, leaderboard, sheet push) keeps
+// working; earlier viewings are snapshots taken when a rewatch starts.
+
+function viewingTabOf(v: MovieViewing | undefined): string | null {
+  return v?.tab ?? null;
+}
+
+function currentViewing(it: Item): MovieViewing | null {
+  const vs = it.movie_viewings || [];
+  return vs.length ? vs[vs.length - 1] : null;
+}
+
+// The sheet tab a score/review write should target: the current viewing's
+// year tab when known, else the item's current-year tab. Older viewings'
+// rows (e.g. "2021" for a 2026 rewatch) must never be overwritten.
+function sheetWriteTab(it: Item): string | null {
+  const cur = currentViewing(it);
+  if (cur?.tab) return cur.tab;
+  if (it.watched_at && /^\d{4}-/.test(it.watched_at)) return it.watched_at.slice(0, 4);
+  // Year-style lists on the item itself ("2021", "2026", ...) are its viewing
+  // tabs from the sheet's point of view — the newest one is current.
+  const years = (it.lists || []).filter((l) => /^\d{4}$/.test(l)).sort();
+  return years.length ? years[years.length - 1] : null;
+}
+
+// Snapshot the current viewing (if any content) and open a fresh one.
+// Returns the updated item. Used by the rewatch emblem and by re-adds.
+function startNewViewing(it: Item, date: string): Item | null {
+  const prev = currentViewing(it);
+  const hasContent =
+    prev != null ||
+    it.review != null ||
+    it.di_review != null ||
+    it.my_rating != null ||
+    it.di_rating != null ||
+    it.watched_at != null;
+  if (!hasContent) return it;
+  const viewings: MovieViewing[] = (it.movie_viewings || []).map((v) => ({ ...v }));
+  if (prev) {
+    // Freeze the previous viewing exactly as it stood. Stamp its year tab
+    // from its date (or its year lists) when it doesn't have one yet, so
+    // later history reads stay scoped correctly.
+    const frozenDate =
+      prev.watched_at ?? it.watched_at ?? it.first_watched_at ?? null;
+    const yearLists = (it.lists || []).filter((l) => /^\d{4}$/.test(l)).sort();
+    viewings[viewings.length - 1] = {
+      ...prev,
+      watched_at: frozenDate,
+      my_rating: prev.my_rating ?? it.my_rating ?? null,
+      di_rating: prev.di_rating ?? it.di_rating ?? null,
+      review: prev.review ?? it.review ?? null,
+      di_review: prev.di_review ?? it.di_review ?? null,
+      tab:
+        prev.tab ??
+        (frozenDate && /^\d{4}-/.test(frozenDate)
+          ? frozenDate.slice(0, 4)
+          : yearLists.length
+            ? yearLists[0]
+            : null),
+    };
+  } else {
+    viewings.push({
+      watched_at: it.watched_at ?? it.first_watched_at ?? null,
+      my_rating: it.my_rating ?? null,
+      di_rating: it.di_rating ?? null,
+      review: it.review ?? null,
+      di_review: it.di_review ?? null,
+      tab: it.watched_at && /^\d{4}-/.test(it.watched_at)
+        ? it.watched_at.slice(0, 4)
+        : null,
+    });
+  }
+  const fresh: MovieViewing = {
+    watched_at: date,
+    my_rating: null,
+    di_rating: null,
+    review: null,
+    di_review: null,
+    tab: /^\d{4}-/.test(date) ? date.slice(0, 4) : null,
+  };
+  viewings.push(fresh);
+  return (
+    updateItem(it.id, {
+      movie_viewings: viewings,
+      my_rating: null,
+      di_rating: null,
+      review: null,
+      di_review: null,
+      watched_at: date,
+      first_watched_at: it.first_watched_at ?? it.watched_at ?? null,
+      watch_count: viewings.length,
+      rewatch: true,
+      rewatched_at: date,
+    }) ?? it
+  );
 }
 
 // Is this request the spreadsheet reconciling itself against the app? doSync
@@ -495,6 +595,7 @@ const PATCH_FIELDS = [
   "watch_count",
   "review",
   "di_review",
+  "movie_viewings",
   "providers",
   "seasons",
   "episodes",
@@ -651,11 +752,21 @@ export function registerItems(app: Hono) {
       // a watch date, either of which would claim a viewing that never
       // happened.
       const seen = seenBefore(ready);
+      if (seen && ready.kind === "movie" && list === TABS.WATCH_2026) {
+        // Re-add to the year tab = a fresh viewing: freeze the current
+        // review/scores as history and open a blank viewing for this watch.
+        const snap = startNewViewing(ready, today());
+        if (snap) Object.assign(ready, snap);
+      }
       if (seen && !ready.rewatch) {
         const stamped = updateItem(ready.id, {
           rewatch: true,
           rewatched_at: ready.rewatched_at || today(),
-          watch_count: Math.max(2, ready.watch_count || 0),
+          watch_count: Math.max(
+            2,
+            ready.watch_count || 0,
+            (ready.movie_viewings || []).length,
+          ),
         });
         if (stamped) {
           Object.assign(ready, stamped);
@@ -937,6 +1048,18 @@ export function registerItems(app: Hono) {
       updated.rewatch !== before.rewatch &&
       updated.kind === "movie"
     ) {
+      // Turning the rewatch emblem ON starts a new viewing: freeze the
+      // current review/scores as history. Turning it OFF is left alone
+      // (the fresh viewing simply becomes the latest record again via the
+      // top-level mirror in updateItem).
+      if (updated.rewatch) {
+        const snap = startNewViewing(before, updated.watched_at || today());
+        if (snap) {
+          Object.assign(updated, snap);
+          // The snapshot also stamped watched_at (fresh-viewing date);
+          // keep the emblem path's date handling below as-is.
+        }
+      }
       const on2026 = updated.lists.includes(TABS.WATCH_2026);
       // A rewatch means at least two viewings. Never lower a higher count the
       // user set by hand.
@@ -1024,11 +1147,23 @@ export function registerItems(app: Hono) {
           season: e.season,
         });
     }
+    // Movie review writes are scoped to the current viewing's sheet tab so a
+    // rewatch review never overwrites the original watch's row (e.g. the
+    // "2021" row keeps its Thoughts when the 2026 rewatch is reviewed).
+    // Shows keep the broadcast behaviour (one row per season tab).
+    const reviewTabs =
+      updated.kind === "movie"
+        ? (() => {
+            const wt = sheetWriteTab(updated);
+            const scoped = wt ? sheetTabs.filter((t) => t === wt) : [];
+            return scoped.length ? scoped : sheetTabs;
+          })()
+        : sheetTabs;
     if (
       fields.review !== undefined &&
       (updated.review || null) !== (before.review || null)
     )
-      for (const tab of sheetTabs)
+      for (const tab of reviewTabs)
         void pushSheet({
           op: "setReview",
           title: updated.title,
@@ -1076,7 +1211,15 @@ export function registerItems(app: Hono) {
       fields.di_rating !== undefined ||
       fields.taste_score !== undefined
     ) {
-      pushScore(updated);
+      // Movies: write only the current viewing's year tab, never the rows
+      // belonging to earlier viewings. Shows keep broadcasting (see sheet.ts).
+      if (updated.kind === "movie") {
+        const wt = sheetWriteTab(updated);
+        if (wt) pushScore(updated, wt);
+        else pushScore(updated);
+      } else {
+        pushScore(updated);
+      }
     }
     if (fields.watched_at !== undefined) {
       void pushSheet({
@@ -1146,6 +1289,35 @@ export function registerItems(app: Hono) {
     }
     maybePullTaste(updated);
     return c.json(stripScored(updated) ?? updated);
+  });
+
+  // Start a fresh movie viewing (rewatch): freeze the current review/scores
+  // as history and open a blank viewing dated today (or body.date). The
+  // sheet year-row for the new viewing is written by the normal add/score
+  // pushes that follow; older year rows are left untouched.
+  app.post("/api/items/:id/viewings", async (c) => {
+    const it = getItemById(c.req.param("id"));
+    if (!it) return c.json({ error: "not found" }, 404);
+    if (it.kind !== "movie")
+      return c.json({ error: "viewings are movie-only" }, 400);
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const date =
+      typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date)
+        ? body.date
+        : today();
+    const updated = startNewViewing(it, date);
+    if (!updated) return c.json({ error: "could not start viewing" }, 500);
+    // Mirror the fresh viewing to its sheet year tab (row creation is the
+    // gateway add's job via the normal lists flow; here we just ensure the
+    // score columns exist blank rather than carrying the old values).
+    void pushSheet({
+      op: "watched",
+      title: updated.title,
+      year: updated.year,
+      kind: updated.kind,
+      date,
+    });
+    return c.json(updated);
   });
 
   app.put("/api/items/:id/lists", async (c) => {

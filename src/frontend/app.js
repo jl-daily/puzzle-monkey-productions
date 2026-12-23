@@ -188,6 +188,13 @@ function oscarNewsHref(title) {
   );
 }
 
+function todayISO() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
 function fmtDate(s) {
   const d = new Date(String(s).replace(/-/g, "/"));
   if (isNaN(d)) return s;
@@ -881,6 +888,39 @@ function epDates(it) {
   return pills.join("");
 }
 
+// Previous movie viewings (everything except the current one, which the
+// card's main review/scores already show). Read-only history: editing the
+// current viewing never rewrites these.
+function movieViewingsHtml(it) {
+  if (!multiMovie(it)) return "";
+  const vs = it.movie_viewings || [];
+  if (vs.length < 2) return "";
+  const past = vs.slice(0, -1);
+  return `<div class="viewings">${past
+    .map((v, i) => {
+      const when = v.watched_at
+        ? fmtDate(v.watched_at)
+        : v.tab
+          ? String(v.tab)
+          : "";
+      const scores = [
+        scoreChip("You", v.my_rating),
+        scoreChip("Di", v.di_rating),
+      ].join("");
+      return `<div class="viewing">
+        <span class="viewing-tag">Watch ${i + 1}${when ? " · " + esc(when) : ""}</span>
+        ${scores ? `<span class="viewing-scores">${scores}</span>` : ""}
+        ${v.review ? `<p class="review">"${esc(v.review)}"</p>` : ""}
+        ${v.di_review ? `<p class="review di">"${esc(v.di_review)}"</p>` : ""}
+      </div>`;
+    })
+    .join("")}</div>`;
+}
+
+function multiMovie(it) {
+  return it.kind === "movie" && (it.movie_viewings || []).length > 1;
+}
+
 function card(it, list, showLists = false, showBuzz = false) {
   const multi = it.kind === "tv" && seasonsOf(it).length > 0;
   const ss = multi ? seasonsOf(it) : [];
@@ -1115,6 +1155,7 @@ function card(it, list, showLists = false, showBuzz = false) {
               }</p>`
       }
       <p class="review di${it.di_review ? "" : " add"}">${it.di_review ? `"${it.di_review}"` : "Add Diana's comment"}</p>
+      ${movieViewingsHtml(it)}
       ${refLine(it, true)}
       <div class="actions">
         ${
@@ -1229,6 +1270,20 @@ function card(it, list, showLists = false, showBuzz = false) {
   if (rwEmblem)
     rwEmblem.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (it.kind === "movie" && !it.rewatch) {
+        // Start a fresh viewing: freeze current review/scores as history.
+        api(`/api/items/${it.id}/viewings`, {
+          method: "POST",
+          body: JSON.stringify({ date: todayISO() }),
+        })
+          .then((updated) => {
+            Object.assign(it, updated);
+            render();
+            toast(`New viewing started for “${it.title}”`);
+          })
+          .catch((err) => toast(err.message, true));
+        return;
+      }
       api(`/api/items/${it.id}`, {
         method: "PATCH",
         body: JSON.stringify({ rewatch: !it.rewatch, tab: list }),

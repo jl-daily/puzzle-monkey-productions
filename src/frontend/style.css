@@ -1841,6 +1841,41 @@ mark {
   border-color: #fbbf24;
 }
 
+/* Previous movie viewings (read-only history under the current review). */
+.viewings {
+  margin-top: 8px;
+  border-top: 1px dashed var(--border);
+  padding-top: 6px;
+}
+
+.viewing {
+  padding: 4px 0;
+  opacity: 0.85;
+}
+
+.viewing + .viewing {
+  border-top: 1px solid var(--border);
+}
+
+.viewing-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.viewing-scores {
+  margin-left: 6px;
+}
+
+.viewing .review {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
 .season-chips {
   display: inline-flex;
   gap: 3px;

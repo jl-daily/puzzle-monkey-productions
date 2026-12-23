@@ -532,11 +532,22 @@ function rowFromApp_(it, row, hdr, startIdx, watchIdx, tab) {
   if (it.taste_score != null) out[2] = String(it.taste_score);
   var g = mapGenres_(it.genres);
   if (g) out[3] = g;
+  // Viewing guardrail: a movie with per-viewing history keeps each viewing
+  // on its own year tab ("2021" = first watch, "2026" = rewatch, ...). The
+  // app's top-level scores mirror only the LATEST viewing, so healing them
+  // into an older viewing's row would overwrite history. Only heal scores
+  // into the current viewing's tab; other tabs keep their own values.
+  var viewingTab = null;
+  if (it.kind !== "tv" && it.movie_viewings && it.movie_viewings.length) {
+    var cur = it.movie_viewings[it.movie_viewings.length - 1];
+    viewingTab = cur && cur.tab ? String(cur.tab) : null;
+  }
+  var healScores = !viewingTab || String(tab) === viewingTab;
   // Self-heal the app's scores into the sheet (J=col5, D=col6) so a missed
   // live push corrects itself on the next sync. Col5 is "remaining episodes"
   // for shows, so it's never written there.
-  if (it.kind !== "tv" && it.my_rating != null && colIs_(hdr, 4, "j")) out[4] = String(it.my_rating);
-  if (it.di_rating != null && colIs_(hdr, 5, "d")) out[5] = String(it.di_rating);
+  if (healScores && it.kind !== "tv" && it.my_rating != null && colIs_(hdr, 4, "j")) out[4] = String(it.my_rating);
+  if (healScores && it.di_rating != null && colIs_(hdr, 5, "d")) out[5] = String(it.di_rating);
   // Self-heal the app's Started/Finished dates into the sheet (missed pushes
   // fix themselves on the next sync). Only non-empty dates are written so an
   // empty app field never wipes a historical date out of the sheet. Tabs in
@@ -548,8 +559,12 @@ function rowFromApp_(it, row, hdr, startIdx, watchIdx, tab) {
     out[startIdx] = sd ? sd : String(it.ep_started_at);
   }
   if (watchIdx > -1 && watchIdx < out.length && (it.watched_at || it.ep_finished_at)) {
-    var wd = spec && watchIdx === spec.col - 1 ? dateFromISO_(it.watched_at || it.ep_finished_at) : null;
-    out[watchIdx] = wd ? wd : String(it.watched_at || it.ep_finished_at);
+    // Same guardrail for dates: don't stamp the latest viewing's date onto
+    // an older viewing's row.
+    if (healScores) {
+      var wd = spec && watchIdx === spec.col - 1 ? dateFromISO_(it.watched_at || it.ep_finished_at) : null;
+      out[watchIdx] = wd ? wd : String(it.watched_at || it.ep_finished_at);
+    }
   }
   // Self-heal a show's Current Episode (CUR) / Total Episodes (Epis) into the
   // sheet so a missed live push corrects itself on the next sync. Columns

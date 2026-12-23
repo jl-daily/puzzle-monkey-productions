@@ -114,7 +114,19 @@ function scoreCmd(it: Item, tab?: string): Record<string, unknown> {
 
 export function pushScore(it: Item, tab?: string): void {
   if (!GATEWAY) return;
-  const tabs = tab ? [tab] : (it.lists ?? []);
+  let tabs = tab ? [tab] : (it.lists ?? []);
+  // Movies with viewings history: score writes (including async taste pulls)
+  // must land only on the current viewing's year tab, never on rows that
+  // belong to earlier viewings.
+  if (!tab && it.kind === "movie" && (it.movie_viewings?.length ?? 0) > 0) {
+    const cur = it.movie_viewings![it.movie_viewings!.length - 1];
+    const wt =
+      cur.tab ??
+      (it.watched_at && /^\d{4}-/.test(it.watched_at)
+        ? it.watched_at.slice(0, 4)
+        : null);
+    if (wt) tabs = [wt];
+  }
   if (!tabs.length) {
     void pushSheet(scoreCmd(it));
     return;

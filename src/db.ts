@@ -110,6 +110,9 @@ if (!cols.some((c) => c.name === "review")) {
 if (!cols.some((c) => c.name === "di_review")) {
   db.run("ALTER TABLE items ADD COLUMN di_review TEXT");
 }
+if (!cols.some((c) => c.name === "movie_viewings")) {
+  db.run("ALTER TABLE items ADD COLUMN movie_viewings TEXT");
+}
 if (!cols.some((c) => c.name === "season_entries")) {
   db.run("ALTER TABLE items ADD COLUMN season_entries TEXT");
 }
@@ -192,6 +195,44 @@ if (!cols.some((c) => c.name === "watch_count")) {
       ELSE 0
     END
     WHERE kind = 'movie'`);
+}
+// Backfill one viewing per watched movie from the single-valued fields.
+// Runs after every source column exists; unwatched movies stay empty (a
+// viewing is created lazily on first score/date in updateItem).
+if (!cols.some((c) => c.name === "movie_viewings")) {
+  const legacy = db
+    .query(
+      "SELECT id, watched_at, first_watched_at, rewatched_at, my_rating, di_rating, review, di_review FROM items WHERE kind = 'movie' AND (watched_at IS NOT NULL OR my_rating IS NOT NULL OR di_rating IS NOT NULL OR review IS NOT NULL OR di_review IS NOT NULL)",
+    )
+    .all() as Record<string, unknown>[];
+  for (const r of legacy) {
+    const first = (r.first_watched_at as string | null) || null;
+    const latest =
+      (r.watched_at as string | null) || (r.rewatched_at as string | null) || null;
+    const viewings: unknown[] = [];
+    if (first && first !== latest) {
+      viewings.push({
+        watched_at: first,
+        my_rating: null,
+        di_rating: null,
+        review: null,
+        di_review: null,
+        tab: null,
+      });
+    }
+    viewings.push({
+      watched_at: latest,
+      my_rating: r.my_rating ?? null,
+      di_rating: r.di_rating ?? null,
+      review: r.review ?? null,
+      di_review: r.di_review ?? null,
+      tab: null,
+    });
+    db.run("UPDATE items SET movie_viewings = ? WHERE id = ?", [
+      JSON.stringify(viewings),
+      String(r.id),
+    ]);
+  }
 }
 if (!cols.some((c) => c.name === "runtime")) {
   db.run("ALTER TABLE items ADD COLUMN runtime INTEGER");
@@ -284,6 +325,21 @@ export type SeasonDates = Record<
   { started_at: string | null; finished_at: string | null }
 >;
 
+// One shared watch of a movie: James's and Diana's review/scores for that
+// viewing live together (mirrors one sheet row: J + D columns). The last
+// entry mirrors the item's top-level review/my_rating/di_rating/watched_at;
+// earlier entries are immutable snapshots taken when a rewatch starts.
+export type MovieViewing = {
+  watched_at: string | null;
+  my_rating: number | null;
+  di_rating: number | null;
+  review: string | null;
+  di_review: string | null;
+  // Sheet year tab this viewing belongs to ("2021", "2026", ...), used to
+  // scope score/review writes so older rows are never overwritten.
+  tab: string | null;
+};
+
 export type Item = {
   id: string;
   tmdb_id: number;
@@ -310,6 +366,9 @@ export type Item = {
   watch_count: number;
   review: string | null;
   di_review: string | null;
+  // Per-watch history for movies (shared J+D per viewing). Empty for shows
+  // and unwatched movies; the last entry mirrors the fields above.
+  movie_viewings: MovieViewing[];
   providers: Provider[];
   seasons: number | null;
   episodes: number | null;
@@ -353,6 +412,7 @@ type Row = Omit<
   | "season_counts"
   | "season_dates"
   | "buzz_headlines"
+  | "movie_viewings"
 > & {
   lists: string | null;
   providers: string | null;
@@ -361,6 +421,7 @@ type Row = Omit<
   season_counts: string | null;
   season_dates: string | null;
   buzz_headlines: string | null;
+  movie_viewings: string | null;
 };
 
 function rowToItem(row: Row): Item {
@@ -415,6 +476,24 @@ function rowToItem(row: Row): Item {
       if (Array.isArray(parsed)) buzz_headlines = parsed.map(String);
     } catch {}
   }
+  let movie_viewings: MovieViewing[] = [];
+  if (row.movie_viewings) {
+    try {
+      const parsed = JSON.parse(row.movie_viewings);
+      if (Array.isArray(parsed)) {
+        movie_viewings = parsed
+          .filter((v) => v && typeof v === "object")
+          .map((v: Record<string, unknown>) => ({
+            watched_at: (v.watched_at as string | null) ?? null,
+            my_rating: (v.my_rating as number | null) ?? null,
+            di_rating: (v.di_rating as number | null) ?? null,
+            review: (v.review as string | null) ?? null,
+            di_review: (v.di_review as string | null) ?? null,
+            tab: (v.tab as string | null) ?? null,
+          }));
+      }
+    } catch {}
+  }
   return {
     ...row,
     providers,
@@ -423,6 +502,7 @@ function rowToItem(row: Row): Item {
     season_counts,
     season_dates,
     buzz_headlines,
+    movie_viewings,
     lists: row.lists ? row.lists.split(",").filter(Boolean) : [],
     positions: {},
     flags: {},
@@ -546,6 +626,8 @@ export function createItem(
     | "ep_finished_at"
     | "season_counts"
     | "season_dates"
+    | "movie_viewings"
+    | "di_review"
     | "theater"
     | "rewatch"
     | "rewatched_at"
@@ -659,6 +741,8 @@ export function updateItem(
       | "ep_finished_at"
       | "season_counts"
       | "season_dates"
+      | "movie_viewings"
+      | "di_review"
       | "theater"
       | "rewatch"
       | "rewatched_at"
@@ -695,6 +779,47 @@ export function updateItem(
   ) {
     fields.watch_count = 1;
   }
+  // Movie viewing history: the last viewing always mirrors the top-level
+  // review/score/date fields, so every existing write path (score editor,
+  // sheet sync, rewatch stamp) stays in sync without learning about viewings.
+  // An explicit movie_viewings patch replaces history wholesale and wins.
+  if (before.kind === "movie") {
+    const hasViewingFields =
+      fields.my_rating !== undefined ||
+      fields.di_rating !== undefined ||
+      fields.review !== undefined ||
+      fields.di_review !== undefined ||
+      fields.watched_at !== undefined;
+    if (fields.movie_viewings === undefined && hasViewingFields) {
+      const viewings: MovieViewing[] = (before.movie_viewings || []).map(
+        (v) => ({ ...v }),
+      );
+      const cur: MovieViewing =
+        viewings.length > 0
+          ? viewings[viewings.length - 1]
+          : {
+              watched_at: before.watched_at ?? null,
+              my_rating: before.my_rating ?? null,
+              di_rating: before.di_rating ?? null,
+              review: before.review ?? null,
+              di_review: before.di_review ?? null,
+              tab: null,
+            };
+      if (fields.my_rating !== undefined) cur.my_rating = fields.my_rating ?? null;
+      if (fields.di_rating !== undefined) cur.di_rating = fields.di_rating ?? null;
+      if (fields.review !== undefined) cur.review = fields.review ?? null;
+      if (fields.di_review !== undefined) cur.di_review = fields.di_review ?? null;
+      if (fields.watched_at !== undefined) cur.watched_at = fields.watched_at ?? null;
+      if (!viewings.length) viewings.push(cur);
+      fields.movie_viewings = viewings;
+    }
+    if (fields.watch_count === undefined && fields.movie_viewings !== undefined) {
+      const n = Array.isArray(fields.movie_viewings)
+        ? fields.movie_viewings.length
+        : 0;
+      if (n > (before.watch_count ?? 0)) fields.watch_count = n;
+    }
+  }
   const rated =
     (fields.my_rating !== undefined && fields.my_rating !== before.my_rating) ||
     (fields.di_rating !== undefined && fields.di_rating !== before.di_rating);
@@ -707,6 +832,7 @@ export function updateItem(
     "season_counts",
     "season_dates",
     "buzz_headlines",
+    "movie_viewings",
   ]);
   for (const [k, v] of Object.entries(fields)) {
     if (v !== undefined) {
