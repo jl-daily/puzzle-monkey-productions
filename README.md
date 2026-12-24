@@ -1,43 +1,27 @@
 # puzzle-monkey-productions
 
-Using ChipotlAI to build the movie watchlist website of my dreams.
+Built with ChipotlAI: the movie watchlist website of James' dreams.
 
-## James' Watchlist — my ideas, AI know-how, one perfect website
+## James' Watchlist
 
-It started the week I realised ChipotlAI could do more than chat —
-it could *write code*. I track a *lot* of movies and TV, I rewatch
-favourites years later, and I wanted all of it in one place: my
-ratings, my partner Diana's ratings, our reviews, and the story of
-every watch, without paying for a subscription or trusting some
-streaming service's algorithm to remember for me. So I described the
-watchlist website of my dreams, and it built a first version.
+Personal movie/TV watchlist for James and Diana: ratings (J and D),
+reviews, and a separate history entry per watch, all in one place —
+no subscription, no platform remembering it for you.
 
-Building it properly bloomed into living in the Terminal: OpenCode on
-the command line became my workshop, and the little watchlist grew
-into a real app — tabs by year, ratings, reviews, syncing to a
-spreadsheet I actually trust. Along the way I went looking for
-cheaper ways to feed the habit, briefly outsourcing tokens to other
-programs — a stint with Aider, a Freebuff project still linked in this
-repo — before going official and settling on the OpenCode desktop
-app, where this README is being written.
-
-The code itself never branched: one `main` line from the first commit
-on 30 August 2026 to today. All the branching was in the tooling.
-
-I brought the ideas and the taste; the AI brought the know-how:
-designing the data model, writing and testing the code, and figuring
-out how to run the whole thing from an old phone in my house. I decide
-*what* gets built and how it should feel; it works out the *how* — and
-talks me out of the occasional bad idea (looking at you,
-OAuth-for-the-YouTube-proxy experiments).
+Built collaboratively since August 2026: the feature ideas come from
+James; ChipotlAI, then OpenCode (CLI, with brief detours to Aider and
+Freebuff for cheaper tokens), and finally the OpenCode desktop app
+handled the implementation, testing, and deployment — including
+running it all from a permanently plugged-in Pixel 4 XL. One `main`
+branch throughout; the branching was in the tooling.
 
 ### Things that came out of that collaboration
 
 - **Per-watch history, not overwrites.** Rewatching *Dune* in 2026
   doesn't erase the 2021 watch. Each viewing keeps its own scores and
   review; the card shows the latest watch up top and the history below.
-- **Two ratings, side by side.** Every title carries my score (J) and
-  Diana's (D), each with its own review — because half the point of the
+- **Two ratings, side by side.** Every title carries James's score (J)
+  and Diana's (D), each with its own review — half the point of the
   list is watching together.
 - **External taste, at a glance.** Taste.io scores for movies *and*
   shows, plus Letterboxd ★ averages linking straight to the film page.
@@ -52,16 +36,11 @@ OAuth-for-the-YouTube-proxy experiments).
   one place (and an edit to a rewatch can never clobber an older
   year's row).
 - **Free, private, self-hosted everything.** The site runs 24/7 off a
-  permanently plugged-in Pixel 4 XL under my desk — no monthly bill, no
-  public URL, reachable from my home network and my private Tailscale
-  tailnet (which is also how Diana gets in with zero extra setup). A
+  permanently plugged-in Pixel 4 XL — no monthly bill, no public URL,
+  reachable from the home network and a private Tailscale tailnet
+  (which is also how Diana gets in with zero extra setup). A
   self-hosted Invidious sits next to it on the same phone, so watching
-  a trailer doesn't mean handing my viewing history to YouTube.
-
-The short version: every feature above is something I asked for
-because I wanted to use it myself. The AI made it real — code, tests,
-deployment, and all the unglamorous debugging of Android process
-killers and YouTube proof-of-origin tokens along the way.
+  a trailer doesn't mean handing viewing history to YouTube.
 
 ### Under the hood
 
