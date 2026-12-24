@@ -4,18 +4,32 @@ Using ChipotlAI to build the movie watchlist website of my dreams.
 
 ## James' Watchlist — my ideas, AI know-how, one perfect website
 
-This started as a simple frustration: I track a *lot* of movies and TV,
-I rewatch favourites years later, and I wanted all of it in one place —
-my ratings, my partner Diana's ratings, our reviews, and the story of
-every watch — without paying for a subscription or trusting some
-streaming service's algorithm to remember for me.
+It started the week I realised ChipotlAI could do more than chat —
+it could *write code*. I track a *lot* of movies and TV, I rewatch
+favourites years later, and I wanted all of it in one place: my
+ratings, my partner Diana's ratings, our reviews, and the story of
+every watch, without paying for a subscription or trusting some
+streaming service's algorithm to remember for me. So I described the
+watchlist website of my dreams, and it built a first version.
 
-So I brought the ideas and the taste, and ChipotlAI (an AI coding
-assistant) brought the know-how: designing the data model, writing and
-testing the code, and figuring out how to run the whole thing from an
-old phone in my house. I decide *what* gets built and how it should
-feel; it works out the *how* — and talks me out of the occasional bad
-idea (looking at you, OAuth-for-the-YouTube-proxy experiments).
+Building it properly bloomed into living in the Terminal: OpenCode on
+the command line became my workshop, and the little watchlist grew
+into a real app — tabs by year, ratings, reviews, syncing to a
+spreadsheet I actually trust. Along the way I went looking for
+cheaper ways to feed the habit, briefly outsourcing tokens to other
+programs — a stint with Aider, a Freebuff project still linked in this
+repo — before going official and settling on the OpenCode desktop
+app, where this README is being written.
+
+The code itself never branched: one `main` line from the first commit
+on 30 August 2026 to today. All the branching was in the tooling.
+
+I brought the ideas and the taste; the AI brought the know-how:
+designing the data model, writing and testing the code, and figuring
+out how to run the whole thing from an old phone in my house. I decide
+*what* gets built and how it should feel; it works out the *how* — and
+talks me out of the occasional bad idea (looking at you,
+OAuth-for-the-YouTube-proxy experiments).
 
 ### Things that came out of that collaboration
 
