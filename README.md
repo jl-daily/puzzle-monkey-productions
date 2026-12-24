@@ -26,7 +26,17 @@ the page's JSON-LD average. The rating and slug are stored per item, and cards
 show a ★ chip linking to the film. New movies pull it in the background; older
 cards use the ★ ? chip to fetch on demand.
 
-## Host it 24/7 (Railway)
+## Host it 24/7 (Pixel 4 XL + Termux, current setup)
+
+The app currently runs on a permanently plugged-in Pixel 4 XL under
+Termux + Node + runit, on port **3002**, next to pm-app (3001) and a
+self-hosted Invidious (3003). Access is over the home LAN or Tailscale —
+no public URL needed. The long version of why we pivoted from the Mac to
+the phone, the Android process-killer mitigations, and the live service
+definitions (`deploy/pixel/`) are in [docs/PIXEL_PIVOT.md](docs/PIXEL_PIVOT.md).
+Setup scripts: `deploy/termux-setup.sh`, `deploy/invidious-setup.sh`.
+
+## Host it 24/7 (Railway, alternative)
 
 1. Push this repo to GitHub.
 2. Railway → New Project → Deploy from GitHub repo.

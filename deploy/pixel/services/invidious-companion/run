@@ -1,0 +1,2 @@
+#!/data/data/com.termux/files/usr/bin/sh
+exec /data/data/com.termux/files/usr/bin/proot-distro login debian -- /data/data/com.termux/files/home/invidious/companion-bin/run.sh

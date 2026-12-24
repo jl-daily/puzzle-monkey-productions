@@ -1,0 +1,3 @@
+#!/data/data/com.termux/files/usr/bin/sh
+until /data/data/com.termux/files/usr/bin/pg_isready -h 127.0.0.1 -p 5433 >/dev/null 2>&1; do sleep 2; done
+exec /data/data/com.termux/files/usr/bin/proot-distro login debian -- /data/data/com.termux/files/home/invidious/app/run-invidious.sh
